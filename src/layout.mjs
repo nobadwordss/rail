@@ -2,11 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 export const inside=(p,base)=>p===base || p.startsWith(base+path.sep);
-export function layout({cwd,home,dir,env}) {
+export function layout({cwd,home,dir,env,agent="freehand"}) {
   cwd=fs.realpathSync(cwd); home=fs.realpathSync(home); dir=fs.realpathSync(dir);
   const state=path.join(home,'.freehand');
   if([path.join(home,'.local'),path.join(home,'.config'),'/usr','/opt','/nix/store','/run/current-system'].some(r=>inside(cwd,r)||inside(r,cwd)) || cwd.startsWith(home+'/.') || cwd==='/' || inside(home,cwd) || inside(cwd,state) || inside(state,cwd) || !fs.existsSync(path.join(cwd,'.git')))throw Error('Start from a Git repository root, not HOME or FreeHand state');
-  if(fs.realpathSync(state)!==state)throw Error('Unexpected FreeHand state symlink');
+  if((agent==='freehand'||fs.existsSync(state)) && fs.realpathSync(state)!==state)throw Error('Unexpected FreeHand state symlink');
   const safe=p=>{if(!path.isAbsolute(p)||[cwd,state,'/tmp','/var/tmp','/dev/shm'].some(base=>inside(p,base)))throw Error('Keep host code and control files outside sandbox write roots: '+p);return p;};
   // Only conventional host-owned install trees, not another agent-writable project or CWD on PATH.
   const locations=[path.join(home,'.local'),'/usr','/opt','/nix/store','/run/current-system'];
@@ -22,6 +22,15 @@ export function layout({cwd,home,dir,env}) {
   const pkg=installed(path.resolve(path.dirname(executable('srt')),'..'));
   const meta=JSON.parse(fs.readFileSync(path.join(pkg,'package.json'),'utf8'));
   if(meta.name!=='@anthropic-ai/sandbox-runtime'||meta.version!=='0.0.83')throw Error('Expected SRT 0.0.83');
+  if (agent === 'pi') {
+    const pi = executable('pi');
+    const piRoot = path.resolve(path.dirname(pi), '../..');
+    const metadata = JSON.parse(fs.readFileSync(path.join(piRoot, 'package.json'), 'utf8'));
+    if (metadata.name !== '@earendil-works/pi-coding-agent' || metadata.version !== '1.7.0') {
+      throw Error('srt pi requires the npm distribution @earendil-works/pi-coding-agent@1.7.0');
+    }
+    return {cwd, pkg, pi, safe};
+  }
   const entry=executable('freehand');
   const interpreter=fs.readFileSync(entry,'utf8').split('\n',1)[0].match(/^#!(\/[^\r\n]+\/python(?:3(?:\.\d+)?)?)$/)?.[1];
   // Keep the venv spelling (realpath(python) alone loses its site-packages).

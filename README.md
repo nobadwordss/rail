@@ -1,6 +1,6 @@
 # srt-auto
 
-srt-auto는 Anthropic Sandbox Runtime(SRT)에 규칙 기반 네트워크 정책과 선택형 AI 자동 심사를 더하는 프로젝트다. 현재 자동 심사 연동을 제공하는 앱은 FreeHand TUI다. Bash에서 `srt pi`, `srt codex` 등 다른 명령은 기본 SRT로 전달된다.
+srt-auto는 Anthropic Sandbox Runtime(SRT)에 규칙 기반 네트워크 정책과 선택형 AI 자동 심사를 더하는 프로젝트다. Bash에서 `srt freehand`와 `srt pi`는 같은 네트워크 정책과 리뷰어를 사용한다. `srt codex` 등 다른 명령은 기본 SRT로 전달된다.
 
 ## 설치와 실행
 
@@ -29,6 +29,22 @@ srt freehand
 ```
 
 Bash 시작 설정이 `~/.bashrc.d/*`를 읽으면 새 탭부터 적용된다. 해당 구성이 없는 Bash에서는 `source "$HOME/.bashrc.d/freehand-srt.bash"`를 `~/.bashrc`에 한 번 추가한다. 다른 셸에서는 `~/.local/bin/freehand-srt --review MODEL`로 직접 실행할 수 있다. `srt freehand`는 리뷰어로 `gpt-6.2-sol`을 사용한다. 다른 모델은 `srt freehand --review MODEL`, 규칙만 쓰려면 `freehand-srt`로 실행한다. 다른 프로그램과 SRT 옵션은 원래 실행 파일로 전달한다.
+
+## Pi에서 사용하기
+
+Pi 연동은 npm 배포본 1.7.0으로 검증했다. Node에 `--use-env-proxy`와 `--disable-sigusr1` 지원이 필요하다(검증 버전 22.23.1). Linux C 컴파일러와 개발 헤더를 준비한 뒤 설치한다.
+
+```bash
+npm install --global --prefix "$HOME/.local" @earendil-works/pi-coding-agent@1.7.0
+./install.sh
+source ~/.bashrc.d/freehand-srt.bash
+```
+
+작업할 Git 저장소에서 `srt pi`를 실행한다. Pi의 기본 모델과 리뷰어는 `gpt-6.2-sol`이다. 둘 다 호스트의 FreeHand ChatGPT 로그인 또는 `FH_REVIEW_API_KEY`를 사용한다. Pi 프로필에는 인증 파일을 복사하지 않는다. 실행 중 로그인 토큰이 만료되면 호스트에서 FreeHand 로그인을 갱신한 뒤 Pi를 다시 시작한다.
+
+Pi 모델이 공개 문서를 읽을 때는 `srt_read` 도구를 사용한다. 예를 들어 “srt_read로 example.org의 페이지 제목을 확인해 줘”라고 입력하면 모델이 선택한 목적지를 공통 리뷰어가 심사한다. 심사로 얻은 권한은 그 GET 한 번에만 유효하다. 사용자가 URL을 브래킷 붙여넣기하면 아래의 세션 단위 규칙이 적용된다.
+
+대화는 `~/.local/state/srt-auto/pi/sessions/` 아래 프로젝트별로 저장된다. `srt pi --continue`로 마지막 대화를 열거나 `srt pi --resume`으로 고른다. 보호된 프로필에서는 신뢰된 조회 확장 하나만 로드하며 사용자 확장·MCP·세션 포크는 지원하지 않는다.
 
 ## 대화 재개와 실행 취소
 

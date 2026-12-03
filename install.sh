@@ -30,6 +30,9 @@ stage=$(mktemp -d "$base/.install.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 mkdir "$stage/files"
 install -m 600 -- "$src"/*.mjs "$src"/*.py "$src"/*.json "$src"/agent-guide.md "$src/srt.bash" "$stage/files/"
+if type -P pi >/dev/null; then
+  PATH=$(getconf PATH) cc -O2 -Wall -Wextra -Werror -shared -fPIC -o "$stage/files/pi-guard.so" "$src/pi-guard.c"
+fi
 # Pin the installed interpreter so later project-local PATH entries are ignored.
 node_bin=$(type -P node)
 node_bin=$(readlink -f -- "$node_bin")

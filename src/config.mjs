@@ -6,8 +6,8 @@ import {privateNets,modelHosts} from './policy.mjs';
 // Common host credential stores. Inspect existence/targets, never their contents.
 const stores = `.ssh .gnupg .git-credentials .bashrc .bash_profile .bash_login .profile .config/git .gitconfig .config/gh .netrc .authinfo .authinfo.gpg .aws .config/gcloud .kube .docker .local/share/keyrings .pki .password-store .config/git-credential-manager .local/share/git-credential-manager .local/share/opencode/auth.json .codex/auth.json .npmrc .pypirc .config/containers/auth.json .config/helm/registry .config/rclone .local/share/containers/auth.json .bash_history .zsh_history`.split(' ');
 const browsers = `.mozilla .config/mozilla .cache/mozilla .librewolf .waterfox .floorp .zen .config/chromium .config/google-chrome .config/google-chrome-beta .config/google-chrome-unstable .config/BraveSoftware .config/microsoft-edge .config/vivaldi .config/opera .config/helium .config/thorium .config/epiphany .local/share/epiphany .local/share/webkitgtk .cache/chromium .cache/google-chrome .cache/BraveSoftware .cache/microsoft-edge .cache/vivaldi .cache/opera .cache/epiphany .config/qutebrowser .local/share/qutebrowser .local/share/falkon snap/firefox snap/chromium`.split(' ');
-export function masks(home, runtime) {
-  const candidates = [...stores,...browsers].map(p=>path.join(home,p));
+export function masks(home, runtime, additional = []) {
+  const candidates = [...stores,...browsers,...additional].map(p=>path.join(home,p));
   if(runtime) for(const rel of ['credentials','keyring','containers/auth.json','gcr','gnupg']) candidates.push(path.join(runtime,rel));
   const flat = path.join(home,'.var/app');
   if(fs.existsSync(flat)) for(const name of fs.readdirSync(flat)) if (/firefox|mozilla|chrom|brave|vivaldi|opera|librewolf|microsoftedge|waterfox|floorp|zen_browser|epiphany|falkon|qutebrowser/i.test(name)) candidates.push(path.join(flat,name));

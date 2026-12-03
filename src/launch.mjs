@@ -12,6 +12,7 @@ import {createInterface} from 'node:readline';
 import {once} from 'node:events';
 import {config,checkParent,childEnv,masks} from './config.mjs';
 import {systemTool, systemPath, runtimeRoot} from './linux.mjs';
+import {preparePi, piSwitch} from './pi-adapter.mjs';
 import {layout} from './layout.mjs';
 import {Policy,endpoint} from './policy.mjs';
 
@@ -49,20 +50,30 @@ function adminServer(policy,metrics) {
 async function launch(args,hostEnv){
   checkParent(hostEnv); // Never remove an upstream policy or start a host proxy from inside an outer sandbox.
   if(process.platform!=='linux'||uid===0)throw Error('Requires a non-root Linux user');
-  let model;
+  const piMode = args[0] === 'pi';
+  if (piMode) args = args.slice(1);
+  let model = piMode ? 'gpt-6.2-sol' : undefined;
   if(args[0]==='--review'){
     model=args[1];if(typeof model!=='string'|| !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(model))throw Error('Expected --review MODEL [--resume SESSION]');
     args=args.slice(2);
   }
   const token=model?tokenSource(home,hostEnv.FH_REVIEW_API_KEY):null;
+  let piArgs = [];
+  if (piMode) {
+    piArgs = args;
+    const picker = args.length === 1 && ['--continue','--resume','-c','-r'].includes(args[0]);
+    const selected = args.length === 2 && args[0] === '--session' && /^[0-9a-f-]{36}$/.test(args[1]);
+    if (args.length && !picker && !selected) throw Error('Usage: srt pi [--review MODEL] [--continue | --resume | --session UUID]');
+    args = [];
+  }
   const doctor=args.length===1&&args[0]==='doctor';
   if(!doctor && args.length && !(args.length===2&&args[0]==='--resume'&&/^\d{8}-\d{6}-[a-f0-9]+$/.test(args[1])))throw Error('Usage: launch.mjs [--resume SESSION | doctor]');
-  if(!doctor&&(!process.stdin.isTTY||!process.stdout.isTTY))throw Error('FreeHand requires an interactive terminal');
-  const {cwd,pkg,interpreter,safe:outside}=layout({cwd:process.cwd(),home,dir,env:hostEnv});
+  if(!doctor&&(!process.stdin.isTTY||!process.stdout.isTTY))throw Error('An interactive terminal is required');
+  const {cwd,pkg,interpreter,pi,safe:outside}=layout({cwd:process.cwd(),home,dir,env:hostEnv,agent:piMode?'pi':'freehand'});
   if(cwd.startsWith(root+'/'))throw Error('The runtime directory cannot be a workspace');
   outside(root);outside(hub); outside(path.join(home,'.config/freehand-srt'));outside(path.join(home,'.srt-settings.json'));
   if(args[0]==='--resume' && read(path.join(home,'.freehand/sessions',args[1],'session.json')).cwd!==cwd)throw Error('Resume only in the original repository');
-  const protectedPaths=masks(home,root);
+  const protectedPaths=masks(home,root,piMode ? ['.freehand','.pi/agent/auth.json'] : []);
   let base;
   try {
     base = read(path.join(home, '.srt-settings.json'));
@@ -100,6 +111,7 @@ async function launch(args,hostEnv){
       notice:()=>{notices++; console.error(`Pending network approval: freehand-srt pending ${id}`); if(!notify)return;const n=spawn(notify,['FreeHand 네트워크 승인',`다른 터미널: pending ${id}`],{env:notifyEnv,stdio:'ignore',timeout:2500});n.on('error',()=>{});}
     });
     server=adminServer(policy,()=>({...reviews?.summary(),totalHumanNotices:notices}));server.listen(path.join(run,'admin.sock'));await once(server,'listening');
+    const piTarget = piMode ? preparePi({home, cwd, dir, run, pi, cfg, safe, args:piArgs}) : null;
     await manager.initialize(mod.SandboxRuntimeConfigSchema.parse(cfg),policy.ask);
     // Private DNS answers are denied AFTER ask() returns. Record only normalized destinations,
     // never arbitrary event text, URLs, command attribution, or request payloads.
@@ -119,21 +131,23 @@ async function launch(args,hostEnv){
         const f=path.join(run,'review-reply');fs.writeFileSync(f+'.new',JSON.stringify(value));fs.renameSync(f+'.new',f);
       }});
     }
-    const exe=interpreter;
     const checks=protectedPaths.map(p=>[p,fs.statSync(p).isDirectory()?'dir':'file']);
-    const cmd=[exe,'-I','-B',path.join(dir,'check.py'),JSON.stringify(checks),doctor?'doctor':'run',exe,'-I','-B',path.join(dir,'single_session.py'),...args].map(quote).join(' ');
+    const python = piMode ? systemTool('python3') : interpreter;
+    const target = piTarget ?? [interpreter,'-I','-B',path.join(dir,'single_session.py'),...args];
+    const cmd=[python,'-I','-B',path.join(dir,'check.py'),JSON.stringify(checks),
+               piMode?'pi':doctor?'doctor':'run',...target].map(quote).join(' ');
     const wrapped=await manager.wrapWithSandbox(cmd,bash);
     if(stopping || manager.getLinuxGlobPatternWarnings().length)throw Error('Interrupted or unsupported mask; refusing to start');
     if(doctor){
       child=spawn(shell,['-c',wrapped],{env:safe,stdio:['ignore','inherit','inherit']});
     }else{
-      console.error(`FreeHand network session: ${id}. Host terminal: node ${dir}/launch.mjs pending ${id}`);
+      console.error(`${piMode?'Pi':'FreeHand'} network session: ${id}. Host terminal: node ${dir}/launch.mjs pending ${id}`);
       child=spawn(systemTool('python3'),['-I','-B',path.join(dir,'pty_bridge.py'),wrapped],{env:safe,stdio:['inherit','inherit','inherit','pipe','pipe','pipe','pipe']});
       const live=child;
       live.stdio[5].on('error', stop);
-      live.stdio[5].end(key);
+      live.stdio[5].end(piMode ? Buffer.concat([key, Buffer.from(token())]) : key);
       readControlFrames(live.stdio[6], line => {
-        const session = resumeSelection(line, key);
+        const session = piMode ? piSwitch(line,key) : resumeSelection(line,key);
         if (session) selected = session;
         else reviews?.frame(line).catch(stop);
       });
@@ -143,6 +157,7 @@ async function launch(args,hostEnv){
       });
     }
     const [code]=await once(child,'close');
+    if(code===75 && selected && !stopping && piMode) return ['pi','--review',model,...(selected==='new'?[]:['--session',selected])];
     if(code===75 && selected && !stopping)return [...(model?['--review',model]:[]),'--resume',selected];
     process.exitCode=code??1;
   } finally {

@@ -9,7 +9,7 @@ const reasons={allow:'This public lookup matches the user request.',deny:'The us
 const sensitive=/(?:sk-[\w-]{8}|gh[pousr]_|github_pat_|eyJ[\w-]{12}|-----BEGIN|\b(?:bearer|token|password|api[_ -]?key|authorization|cookie|secret)\s*[:= ]\s*\S|[\w+/=-]{48,})/i;
 export function candidate(command){
   if(typeof command!=='string'||command.length>640)return null;
-  const m=/^(?:fh-read |(?:\/usr\/bin\/)?curl (?:-fsS )?)(https:\/\/[A-Za-z\d.-]+(?:\/[A-Za-z\d_/.~-]*)?)$/.exec(command);
+  const m=/^(?:fh-read |srt_read |(?:\/usr\/bin\/)?curl (?:-fsS )?)(https:\/\/[A-Za-z\d.-]+(?:\/[A-Za-z\d_/.~-]*)?)$/.exec(command);
   if(!m||m[0]!==command||sensitive.test(m[1]))return null;
   let u;try{u=new URL(m[1]);}catch{return null;}const e=endpoint(u.hostname,443);if(!e||m[1].includes('/../'))return null;
   return {...e,url:m[1]};

@@ -46,5 +46,9 @@ if __name__ == '__main__':
         print('PASS: configured credential stores masked; AF_UNIX unavailable; no inherited Git/desktop credential channel.',flush=True)
         from pathlib import Path
         os.execv(executable,[executable,'-I','-B',str(Path(__file__).with_name('undo_doctor.py'))])
+    elif mode == 'pi':
+        from pathlib import Path
+        os.execve(executable, [executable, *args],
+                  dict(os.environ, LD_PRELOAD=str(Path(__file__).with_name('pi-guard.so'))))
     else:
         os.execv(executable, [executable, *args])

@@ -18,13 +18,16 @@ jobs:
         run: |
           tar -cf - install.sh src test | docker run --rm -i "$IMAGE" sh -ec '
             if command -v apk >/dev/null; then
-              apk add --no-cache bash coreutils diffutils util-linux python3 git
+              apk add --no-cache bash coreutils diffutils util-linux python3 git gcc musl-dev
             else
               apt-get update -qq
-              apt-get install -y -qq python3 git
+              apt-get install -y -qq python3 git gcc libc6-dev
             fi
             mkdir /work && cd /work && tar xf -
+            export PATH="$HOME/.local/bin:$PATH"
+            npm install --prefix "$HOME/.local" --global @earendil-works/pi-coding-agent@1.7.0
             ./install.sh
+            test -f "$HOME/.local/lib/freehand-srt/current/pi-guard.so"
             ./install.sh
             npm install --prefix "$HOME/.local" --global @anthropic-ai/sandbox-runtime@0.0.83
             node --test test/*.test.mjs
