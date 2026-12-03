@@ -43,7 +43,7 @@ class Paste:
         self.content = None
         self.overflow = False
 
-    def feed(self, chunk):
+    def feed(self, chunk, keys=None):
         self.buf += chunk
         events = []
         while True:
@@ -55,6 +55,8 @@ class Paste:
                 head, self.buf = self.buf[:len(self.buf)-n], self.buf[len(self.buf)-n:]
             else:
                 head, self.buf = self.buf[:pos], self.buf[pos+len(marker):]
+            if keys is not None and self.content is None and b'\x16' in head:
+                keys.append(head.count(b'\x16'))
             if self.content is not None and not self.overflow:
                 if len(self.content) + len(head) <= LIMIT:
                     self.content.extend(head)
@@ -109,7 +111,12 @@ def main():
                 data = os.read(0, 8192)
                 if not data:
                     break
-                grants = detector.feed(data)
+                keys = [] if os.environ.get('FH_IMAGE_INPUT') == '1' else None
+                grants = detector.feed(data, keys)
+                if keys:
+                    writeall(3, json.dumps({'imageKeys': min(4, sum(keys))}).encode() + b'\n')
+                    if os.read(4, 1) != b'+':
+                        break
                 if grants:
                     writeall(3, json.dumps(grants).encode() + b'\n')
                     if os.read(4, 1) != b'+':

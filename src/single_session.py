@@ -13,6 +13,8 @@ if version('freehand-ai') != '0.1.1':
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import snapshot_git
 snapshot_git.install()
+from image_input import local_selection
+local_selection(ui)
 import review_client
 request_resume = review_client.install(ui, ui.Agent)
 # FreeHand reads project instructions when composing the first turn. Supply

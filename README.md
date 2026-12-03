@@ -30,6 +30,15 @@ srt freehand
 
 Bash 시작 설정이 `~/.bashrc.d/*`를 읽으면 새 탭부터 적용된다. 해당 구성이 없는 Bash에서는 `source "$HOME/.bashrc.d/freehand-srt.bash"`를 `~/.bashrc`에 한 번 추가한다. 다른 셸에서는 `~/.local/bin/freehand-srt --review MODEL`로 직접 실행할 수 있다. `srt freehand`는 리뷰어로 `gpt-6.2-sol`을 사용한다. 다른 모델은 `srt freehand --review MODEL`, 규칙만 쓰려면 `freehand-srt`로 실행한다. 다른 프로그램과 SRT 옵션은 원래 실행 파일로 전달한다.
 
+## GNOME Wayland에서 클립보드 이미지 붙여넣기
+
+호스트의 GNOME 터미널에서 `srt freehand`를 시작하고, 이미지를 복사한 뒤 **입력창에서 원래 FreeHand 키 `Ctrl+V`**를 누른다. `[Image #1]`처럼 표시된 뒤 Enter를 눌러야 전송된다. 별도 파일, 새 핫키, GNOME 전역 키 재설정이 필요 없다. 일반 텍스트는 계속 터미널의 붙여넣기(보통 `Ctrl+Shift+V`)를 쓴다. 터미널/데스크톱이 키를 가로채 아예 전달하지 않는 경우 그 키 입력을 TUI에서 감지할 수는 없다.
+
+- 호스트에 `wl-clipboard`의 `wl-paste`가 필요하다. 클립보드에 PNG로 제공된 이미지 한 장을 최대 4,000,000바이트까지, 해당 FreeHand 세션의 이미지 한도 이내에서 받는다. 파일 복사(URL/경로만 제공)와 이미지 내용 복사는 다르다. 실패하면 입력창에 안내하고 텍스트 클립보드를 대신 읽지 않는다. 큰 이미지 등은 파일로 끌어놓을 수 있다(FreeHand 자체 한도 적용).
+- 바깥 터미널의 `Ctrl+V`와 안쪽 FreeHand 이미지 입력 콜백이 모두 있어야 일회성 읽기가 진행된다. 브래킷 붙여넣기 안의 제어문자, 모델 출력, 샌드박스 명령 자체는 읽기 권한을 만들지 않는다. PNG는 별도 파이프로 처리해 임시 파일·클립보드 로그를 만들지 않는다. 전송한 이미지는 일반 이미지 첨부처럼 세션/모델에 전달된다. `WAYLAND_DISPLAY`나 세션 버스를 샌드박스에 열지 않는다.
+- SSH, tmux/screen, 헤드리스 세션에서는 다른 기기의 붙여넣기 요청으로 PC의 클립보드를 읽지 않는다. Pi 모드와 doctor는 그대로다. SRT 안의 로그 드래그와 `/copy`는 허용되지 않는 데스크톱 쓰기를 시도하지 않고 터미널 자체 복사를 안내한다.
+- 다시 설치(`./install.sh`)한 뒤 **새 `srt freehand` 프로세스**부터 적용된다. 이전 대화는 같은 프로젝트에서 `--resume SESSION_ID`로 재개할 수 있다.
+
 ## Pi에서 사용하기
 
 Pi 연동은 npm 배포본 1.7.0으로 검증했다. Node에 `--use-env-proxy`와 `--disable-sigusr1` 지원이 필요하다(검증 버전 22.23.1). Linux C 컴파일러와 개발 헤더를 준비한 뒤 설치한다.
@@ -84,6 +93,7 @@ Pi 모델이 공개 문서를 읽을 때는 `srt_read` 도구를 사용한다. �
 ```bash
 node --test test/*.test.mjs
 python3 -I -B test/test_pty.py
+python3 -I -B test/test_image_input.py
 "$(dirname "$(readlink -f "$(type -P freehand)")")/python" -I -B test/test_undo.py
 ```
 

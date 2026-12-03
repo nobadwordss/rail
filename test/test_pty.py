@@ -25,6 +25,13 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(detector.feed(START+b'A'*(LIMIT+1)+b' https://bad.example'+END),[])
         self.assertEqual(detector.feed(START+b'https://user:pass@bad.example'+END),[])
         self.assertEqual(detector.feed(START+b'https://a.example/?redirect=https://b.example/'+END),[('a.example',443)])
+    def test_ctrl_v_vs_paste(self):
+        stream = b'X\x16' + START + b'paste \x16' + END + b'\x16\x16' + START + b'overflow' * LIMIT + b'\x16' + END
+        for chunks in ([stream], [stream[:4],stream[4:10],stream[10:19],stream[19:]],
+                       [bytes([v]) for v in stream[:38]] + [stream[38:]]):
+            keys=[];detector=Paste()
+            for chunk in chunks: detector.feed(chunk,keys)
+            self.assertEqual(sum(keys),3)
     def test_display(self):
         d=Display(); inp='한'.encode()+b'\x1b]52;c;payload\x07\x1b[21t\x1bPstring\x1b\\\x1b[31mred\x1b[?2004h'
         self.assertEqual(b''.join(d.feed(bytes([v])) for v in inp),'한'.encode()+b'\x1b[31mred\x1b[?2004h')
@@ -32,7 +39,9 @@ class RelayTests(unittest.TestCase):
         self.relay(False)
     def test_review_stdio_through_pty(self):
         self.relay(True)
-    def relay(self, review):
+    def test_image_key_real_relay(self):
+        self.relay(True, images=True)
+    def relay(self, review, images=False):
         # PTY pair simulates Ptyxis. Another PTY inside the real relay runs a fake TUI.
         # No network, privilege changes, or host sandbox required.
         import shlex
@@ -46,6 +55,9 @@ class RelayTests(unittest.TestCase):
             os.setsid()
             for dst in [0,1,2]: os.dup2(slave,dst)
             os.dup2(ew,3);os.dup2(ar,4)
+            os.environ.pop('FH_SESSION_CHANNEL', None)
+            if images:os.environ['FH_IMAGE_INPUT']='1'
+            else:os.environ.pop('FH_IMAGE_INPUT',None)
             if review:
                 os.environ['FH_SESSION_CHANNEL']='1';os.dup2(kr,5);os.dup2(ww,6)
             os.closerange(7 if review else 5,os.sysconf('SC_OPEN_MAX'))
@@ -64,7 +76,10 @@ class RelayTests(unittest.TestCase):
                 self.assertNotIn(b'SIGNED_CHANNEL_TEST',output);self.assertEqual(read_until(wr,b'\n'),b'SIGNED_CHANNEL_TEST\n')
             self.assertFalse(select.select([er],[],[],0.1)[0]);os.write(master,START+b'https://github.com/x/y'+END)
             self.assertEqual(json.loads(read_until(er,b'\n')),[['github.com',443]])
-            os.write(aw,b'+');os.write(master,b'FINISH');read_until(master,b'DONE')
+            os.write(aw,b'+')
+            if images:
+                os.write(master,START+b'hello\x16'+END);self.assertFalse(select.select([er],[],[],0.1)[0]);os.write(master,b'\x16');self.assertEqual(json.loads(read_until(er,b'\n')),{'imageKeys':1});os.write(aw,b'+')
+            os.write(master,b'FINISH');read_until(master,b'DONE')
         finally:
             os.close(master);os.close(er);os.close(aw);os.waitpid(pid,0)
             if review:os.close(wr)

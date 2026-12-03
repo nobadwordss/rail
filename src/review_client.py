@@ -58,7 +58,11 @@ def install(ui, Agent):
         if not b:break
         key+=b
     if len(key)!=32: raise RuntimeError('review bootstrap failed')
+    incoming=os.dup(0) if os.environ.get('FH_IMAGE_INPUT') == '1' else None
     wire=os.dup(2);os.set_inheritable(wire,False);os.dup2(1,0);os.dup2(1,2)
+    if incoming is not None:
+        from image_input import install as install_image
+        install_image(ui, key, wire, incoming)
     def request_resume(session_id):
         message = ('resume:' + session_id).encode('ascii')
         signature = hmac.new(key, message, hashlib.sha256).hexdigest()

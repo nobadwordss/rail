@@ -32,4 +32,5 @@ jobs:
             npm install --prefix "$HOME/.local" --global @anthropic-ai/sandbox-runtime@0.0.83
             node --test test/*.test.mjs
             python3 -I -B test/test_pty.py
+            python3 -I -B test/test_image_input.py
           '

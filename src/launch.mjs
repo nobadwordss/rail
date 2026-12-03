@@ -14,6 +14,7 @@ import {config,checkParent,childEnv,masks} from './config.mjs';
 import {systemTool, systemPath, runtimeRoot} from './linux.mjs';
 import {preparePi, piSwitch} from './pi-adapter.mjs';
 import {layout} from './layout.mjs';
+import {clipboardChannel,clipboardReader} from './clipboard.mjs';
 import {Policy,endpoint} from './policy.mjs';
 
 const dir=path.dirname(fileURLToPath(import.meta.url)), home=os.homedir(), uid=process.getuid();
@@ -96,7 +97,7 @@ async function launch(args,hostEnv){
   const notifyEnv={PATH:systemPath,HOME:home,XDG_RUNTIME_DIR:root,DBUS_SESSION_BUS_ADDRESS:`unix:path=${root}/bus`};
   process.umask(0o077); owned(root);fs.mkdirSync(hub,{recursive:true,mode:0o700});owned(hub);
   const run=fs.mkdtempSync(path.join(hub,'run-')),id=path.basename(run),status=path.join(run,'denials');
-  let selected,manager,server,child,unsubscribe,reviews,notices=0,stopping=false;
+  let selected,manager,server,child,unsubscribe,reviews,images,notices=0,stopping=false;
   function stop(){stopping=true;child?.kill('SIGTERM');}
   const signals=['SIGHUP','SIGTERM','SIGINT']; for(const s of signals)process.on(s,stop);
   try {
@@ -104,6 +105,7 @@ async function launch(args,hostEnv){
     const safe=childEnv(hostEnv,home,status); for(const k of Object.keys(process.env))delete process.env[k]; Object.assign(process.env,safe);
     safe.SHELL=bash; safe.FH_SH=shell; safe.FH_GIT=systemTool('git');
     if(!doctor)safe.FH_SESSION_CHANNEL='1';
+    if(!doctor&&!piMode)safe.FH_IMAGE_INPUT='1';
     if(model){safe.FH_REVIEW='1';}
     process.env.PATH=systemPath;
     const mod=await import(pathToFileURL(path.join(pkg,'dist/index.js'))); manager=mod.SandboxManager;
@@ -150,16 +152,30 @@ async function launch(args,hostEnv){
       console.error(`${piMode?'Pi':'FreeHand'} network session: ${id}. Host terminal: node ${dir}/launch.mjs pending ${id}`);
       child=spawn(systemTool('python3'),['-I','-B',path.join(dir,'pty_bridge.py'),wrapped],{env:safe,stdio:['inherit','inherit','inherit','pipe','pipe','pipe','pipe']});
       const live=child;
-      live.stdio[5].on('error', stop);
-      live.stdio[5].end(piMode ? Buffer.concat([key, Buffer.from(token())]) : key);
+      live.stdio[5].on('error', err=>{
+        if(images && err.code==='EPIPE')images.close(); // paste failure need not kill a healthy TUI
+        else stop();
+      });
+      if(piMode)live.stdio[5].end(Buffer.concat([key, Buffer.from(token())]));
+      else {
+        live.stdio[5].write(key);
+        images=clipboardChannel({key,read:clipboardReader(hostEnv),reply:data=>live.stdio[5].write(data)});
+      }
       readControlFrames(live.stdio[6], line => {
         const session = piMode ? piSwitch(line,key) : resumeSelection(line,key);
         if (session) selected = session;
+        else if(images&&line.startsWith('FH-IMAGE '))images.frame(line).catch(stop);
         else reviews?.frame(line).catch(stop);
       });
       live.stdio[4].on('error',()=>stop());
       createInterface({input:live.stdio[3]}).on('line',line=>{
-        try{const rows=JSON.parse(line);for(const [host,port] of rows)policy.grant(host,port); live.stdio[4].write('+');}catch{stop();}
+        try{
+          const event=JSON.parse(line);
+          if(Array.isArray(event)){for(const [host,port] of event)policy.grant(host,port);}
+          else if(images&&Number.isInteger(event?.imageKeys)&&event.imageKeys>=1&&event.imageKeys<=4)images.gesture(event.imageKeys);
+          else throw Error('Unknown terminal event');
+          live.stdio[4].write('+');
+        }catch{stop();}
       });
     }
     const [code]=await once(child,'close');
@@ -167,6 +183,7 @@ async function launch(args,hostEnv){
     if(code===75 && selected && !stopping)return [...(model?['--review',model]:[]),'--resume',selected];
     process.exitCode=code??1;
   } finally {
+    images?.close();
     if(reviews){reviews.close();console.error('Network review totals:',JSON.stringify({...reviews.summary(),totalHumanNotices:notices}));}
     unsubscribe?.();child?.kill('SIGTERM'); if(server?.listening)await new Promise(resolve=>server.close(resolve));
     try {manager?.cleanupAfterCommand();await manager?.reset();} finally {fs.rmSync(run,{recursive:true,force:true}); for(const s of signals)process.off(s,stop);}
