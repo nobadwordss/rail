@@ -25,7 +25,7 @@ export function config(base,home,extraMasks) {
       !same(f.allowWrite,['.','~/.freehand']) || !same(n.allowedDomains,modelHosts) ||
       !['~/.ssh','~/.gnupg'].every(x=>f.denyRead?.includes(x)) ||
       !['./.git','./.agents','./.codex','./.aws','~/.srt-settings.json'].every(x=>f.denyWrite?.includes(x))) throw Error('Unexpected base policy; review it before using this launcher');
-  return {filesystem:{...f,denyRead:[...f.denyRead,...extraMasks.map(path=>({path,literal:true}))]},network:{...n,allowedDomains:modelHosts.map(x=>x+':443'),strictAllowlist:false,allowAllUnixSockets:false,deniedResolvedAddresses:[...new Set([...n.deniedResolvedAddresses??[],...privateNets])]}};
+  return {filesystem:{...f,denyRead:[...f.denyRead,...extraMasks.map(path=>({path,literal:true}))]},network:{...n,allowedDomains:modelHosts.map(x=>x+':443'),strictAllowlist:n.strictAllowlist ?? false,allowAllUnixSockets:false,deniedResolvedAddresses:[...new Set([...n.deniedResolvedAddresses??[],...privateNets])]}};
 }
 export function checkParent(env) {
   if(Object.entries(env).some(([k,v])=>v && /^(?:(?:http|https|all)_proxy|CLAUDE_CODE_HOST_(HTTP|SOCKS)_PROXY_PORT)$/i.test(k))) throw Error('An upstream proxy or outer SRT is active. Start from a normal host terminal; do not strip the proxy environment.');

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import attach from '../src/pi-extension.mjs';
 import {piSwitch} from '../src/pi-adapter.mjs';
-import {candidate, mac} from '../src/review.mjs';
+import {publicRead as candidate} from '../src/review-actions.mjs';
+import {mac} from '../src/session-channel.mjs';
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -80,3 +81,13 @@ test('installed Pi resolves enabled personal extensions, omits project code and 
       fs.rmSync(tmp,{recursive:true,force:true});
     }
   });
+
+test('explicit fh-read text is consumed on the first Pi lookup, not reusable by another call',async()=>{
+  const events=new Map(), seen=[];let tool;
+  globalThis.__srtBindPi=()=>({lookup:async(_url,message)=>{seen.push(message);return 'ok';}});
+  try{
+    attach({on:(n,f)=>events.set(n,f),registerTool:t=>tool=t});
+    const url='https://example.org/doc';events.get('input')({source:'interactive',text:'fh-read '+url});
+    await tool.execute('1',{url});await tool.execute('2',{url});assert.deepEqual(seen,['fh-read '+url,'']);
+  }finally{delete globalThis.__srtBindPi;}
+});

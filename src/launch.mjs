@@ -4,7 +4,9 @@ import path from 'node:path';
 import os from 'node:os';
 import net from 'node:net';
 import {randomBytes} from 'node:crypto';
-import {Reviews,provider,tokenSource} from './review.mjs';
+import {Reviews} from './review.mjs';
+import {provider,tokenSource} from './review-provider.mjs';
+import {reviewBoundaries} from './srt-network.mjs';
 import {readControlFrames, resumeSelection} from './session-channel.mjs';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -37,14 +39,17 @@ async function control(args){
   sock.setTimeout(3000,()=>sock.destroy(Error('admin timeout')));
   sock.on('data',d=>process.stdout.write(d)); await once(sock,'connect'); sock.write(JSON.stringify({op,key})+'\n'); await once(sock,'close');
 }
-function adminServer(policy,metrics) {
+function adminServer(policy,metrics,revoke) {
   return net.createServer(sock=>{
     sock.on('error',()=>{}); sock.setTimeout(3000,()=>sock.destroy()); let buf=''; sock.on('data',chunk=>{
       buf+=chunk; if(buf.length>1024)return sock.destroy(); if(!buf.includes('\n'))return;
       try {const {op,key}=JSON.parse(buf.trim());
         if(op==='stats')sock.end(JSON.stringify(metrics())+'\n');
         else if(op==='pending')sock.end([...policy.pending].join('\n')+'\n');
-        else if(['allow','deny'].includes(op)&&policy.human(key,op==='allow'))sock.end('Applied to next request.\n');
+        else if(['allow','deny'].includes(op)&&policy.human(key,op==='allow')){
+          if(op==='deny')revoke(key);
+          sock.end('Applied to next request.\n');
+        }
         else sock.end('No such pending decision.\n');
       }catch{sock.destroy();}
     });
@@ -154,7 +159,7 @@ async function launch(args,hostEnv){
     }
     const token=model?tokenSource(home,hostEnv.FH_REVIEW_API_KEY):null;
     if(channel){
-      server=adminServer(policy,()=>({...reviews?.summary(),totalHumanNotices:notices}));server.listen(path.join(run,'admin.sock'));await once(server,'listening');
+      server=adminServer(policy,()=>({...reviews?.summary(),totalHumanNotices:notices}),key=>reviews?.revoke(key));server.listen(path.join(run,'admin.sock'));await once(server,'listening');
     }
     // Private DNS answers are denied AFTER ask() returns. Record only normalized destinations,
     // never arbitrary event text, URLs, command attribution, or request payloads.
@@ -164,12 +169,8 @@ async function launch(args,hostEnv){
     });
     const key=channel?randomBytes(32):null;
     if(model||plan?.push){
-      const {matchesDomainPatternWithPort:match}=await import(pathToFileURL(path.join(pkg,'dist/sandbox/domain-pattern.js')));
-      const forbidden=host=>cfg.network.deniedDomains.some(p=>match(host,443,p));
+      const {forbidden,publicAddress}=await reviewBoundaries(pkg,cfg.network);
       if(model && forbidden('api.openai.com'))throw Error('Base policy denies the review service');
-      const {createResolvedAddressGuard}=await import(pathToFileURL(path.join(pkg,'dist/sandbox/resolved-address-guard.js')));
-      const lookup=createResolvedAddressGuard(cfg.network).lookupFor(443);
-      const publicAddress=host=>new Promise(resolve=>{const t=setTimeout(()=>resolve(false),1800);lookup(host,{all:true},(err,ips)=>{clearTimeout(t);resolve(!err&&ips?.length>0);});});
       reviews=new Reviews({key,policy,manager,forbidden,publicAddress,publishEnabled:Boolean(plan?.push),modelCall:model?provider(model,token):null,reply:value=>{
         const f=path.join(run,'review-reply');fs.writeFileSync(f+'.new',JSON.stringify(value));fs.renameSync(f+'.new',f);
       }});
@@ -209,8 +210,7 @@ async function launch(args,hostEnv){
       createInterface({input:live.stdio[3]}).on('line',line=>{
         try{
           const event=JSON.parse(line);
-          if(Array.isArray(event)){for(const [host,port] of event)policy.grant(host,port);}
-          else if(images&&Number.isInteger(event?.imageKeys)&&event.imageKeys>=1&&event.imageKeys<=4)images.gesture(event.imageKeys);
+          if(images&&Number.isInteger(event?.imageKeys)&&event.imageKeys>=1&&event.imageKeys<=4)images.gesture(event.imageKeys);
           else throw Error('Unknown terminal event');
           live.stdio[4].write('+');
         }catch{stop();}

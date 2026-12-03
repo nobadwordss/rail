@@ -12,26 +12,19 @@ import unittest
 
 SRC=(Path(__file__).resolve().parents[1] / 'src')
 sys.path.insert(0,str(SRC))
-from pty_bridge import Paste,START,END,LIMIT,Display
+from pty_bridge import Paste,START,END,Display
 
 class RelayTests(unittest.TestCase):
     def test_chunks(self):
-        detector=Paste(); data='https://github.com/o/r?secret=X'.encode()
-        self.assertEqual(detector.feed(data+b'\r'),[])
-        events=[]
-        for byte in START+data+END:
-            events.extend(detector.feed(bytes([byte])))
-        self.assertEqual(events,[('github.com',443)])  # no Enter; never send path/query
-        self.assertEqual(detector.feed(START+b'A'*(LIMIT+1)+b' https://bad.example'+END),[])
-        self.assertEqual(detector.feed(START+b'https://user:pass@bad.example'+END),[])
-        self.assertEqual(detector.feed(START+b'https://a.example/?redirect=https://b.example/'+END),[('a.example',443)])
+        detector=Paste()
+        stream=START+b'https://github.com/o/r'+b'x'*10000+END
+        self.assertEqual(sum(detector.feed(bytes([byte])) for byte in stream),0)
+        self.assertEqual(detector.tail,b'')
     def test_ctrl_v_vs_paste(self):
-        stream = b'X\x16' + START + b'paste \x16' + END + b'\x16\x16' + START + b'overflow' * LIMIT + b'\x16' + END
+        stream = b'X\x16' + START + b'paste \x16' + END + b'\x16\x16' + START + b'x'*65537 + b'\x16' + END
         for chunks in ([stream], [stream[:4],stream[4:10],stream[10:19],stream[19:]],
                        [bytes([v]) for v in stream[:38]] + [stream[38:]]):
-            keys=[];detector=Paste()
-            for chunk in chunks: detector.feed(chunk,keys)
-            self.assertEqual(sum(keys),3)
+            detector=Paste(); self.assertEqual(sum(detector.feed(chunk) for chunk in chunks),3)
     def test_display(self):
         d=Display(); inp='한'.encode()+b'\x1b]52;c;payload\x07\x1b[21t\x1bPstring\x1b\\\x1b[31mred\x1b[?2004h'
         self.assertEqual(b''.join(d.feed(bytes([v])) for v in inp),'한'.encode()+b'\x1b[31mred\x1b[?2004h')
@@ -80,8 +73,7 @@ class RelayTests(unittest.TestCase):
                 self.assertEqual(os.read(er,1),b'')  # no event pipe; no ACK or review key
                 os.write(master,START+b'https://github.com/x/y'+END+b'\x16FINISH');read_until(master,b'DONE');return
             self.assertFalse(select.select([er],[],[],0.1)[0]);os.write(master,START+b'https://github.com/x/y'+END)
-            self.assertEqual(json.loads(read_until(er,b'\n')),[['github.com',443]])
-            os.write(aw,b'+')
+            self.assertFalse(select.select([er],[],[],0.1)[0])  # a pasted URL never grants a host
             if images:
                 os.write(master,START+b'hello\x16'+END);self.assertFalse(select.select([er],[],[],0.1)[0]);os.write(master,b'\x16');self.assertEqual(json.loads(read_until(er,b'\n')),{'imageKeys':1});os.write(aw,b'+')
             os.write(master,b'FINISH');read_until(master,b'DONE')

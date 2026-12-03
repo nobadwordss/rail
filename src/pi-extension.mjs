@@ -42,7 +42,9 @@ export default function attach(pi) {
     parameters:{type:'object',properties:{url:{type:'string'}},required:['url'],additionalProperties:false},
     async execute(_id, {url}, signal) {
       const cancellation = signal ? AbortSignal.any([signal,generation.signal]) : generation.signal;
-      const text = await lookup(url,intent,cancellation);
+      const message=intent;
+      if(message.startsWith('fh-read '))intent='';
+      const text = await lookup(url,message,cancellation);
       return {content:[{type:'text',text}],details:{}};
     }
   });

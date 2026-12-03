@@ -3,7 +3,7 @@ import {domainToASCII} from 'node:url';
 
 export const privateNets = ['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','fc00::/7','64:ff9b:1::/48'];
 export const modelHosts = ['api.openai.com','auth.openai.com'];
-export const UNKNOWN = 'Unapproved destination. Ask the user to paste the original link or approve this host.';
+export const UNKNOWN = 'No session grant for this destination. For a public document use a reviewed read; only the host operator can grant general access.';
 const BLOCK = 'IP literals, local destinations, or invalid destinations cannot be approved.';
 export function endpoint(raw, port) {
   if (typeof raw !== 'string' || raw.length > 254 || /[\s\x00-\x1f/@:%?#\\\[\]]/u.test(raw) || !Number.isInteger(port) || port < 1 || port > 65535) return null;
@@ -16,13 +16,16 @@ export class Policy {
   constructor({audit,notice,report,trusted=[]}) {
     Object.assign(this,{audit,notice,report}); this.allowed = new Set(trusted); this.pending = new Set(); this.refused = new Set(); this.count = 0;
   }
-  grant(host, port) {
-    const e = endpoint(host,port); if (!e || this.refused.has(e.key)) return;
-    if (this.allowed.size >= 2048 && !this.allowed.has(e.key)) return;
-    this.pending.delete(e.key); this.allowed.add(e.key);
-  }
   human(key,allow) {
-    if (!this.pending.has(key)) return false;
+    if (allow && !this.pending.has(key)) return false;
+    // An operator may revoke a dynamic grant before it expires, even when a
+    // protected action never appeared in the generic proxy pending queue.
+    if (!allow) {
+      const [host,port]=String(key).split(':');
+      if (endpoint(host,Number(port))?.key!==key || modelHosts.includes(host) ||
+          (this.refused.size>=4096 && !this.refused.has(key))) return false;
+      this.allowed.delete(key);
+    }
     this.pending.delete(key);
     if (allow) this.allowed.add(key); else this.refused.add(key);
     this.audit(key.split(':')[0],'human',allow?'allow':'deny'); this.count=0; return true;

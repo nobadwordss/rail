@@ -30,11 +30,13 @@ jobs:
             fi
             mkdir /work && cd /work && tar xf -
             export PATH="$HOME/.local/bin:$PATH"
-            npm install --prefix "$HOME/.local" --global @earendil-works/pi-coding-agent@1.7.0
+            pi_version=$(node -p "require(process.argv[1]).pi" ./src/upstream-versions.json)
+            npm install --prefix "$HOME/.local" --global "@earendil-works/pi-coding-agent@$pi_version"
             ./install.sh
             test -f "$HOME/.local/lib/freehand-srt/current/pi-guard.so"
             ./install.sh
-            npm install --prefix "$HOME/.local" --global @anthropic-ai/sandbox-runtime@0.0.83
+            srt_version=$(node -p "require(process.argv[1]).srt" ./src/upstream-versions.json)
+            npm install --prefix "$HOME/.local" --global "@anthropic-ai/sandbox-runtime@$srt_version"
             node --test test/*.test.mjs
             python3 -I -B test/test_push.py
             python3 -I -B test/test_pty.py

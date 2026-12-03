@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
-import {mac} from './review.mjs';
+import {mac} from './session-channel.mjs';
 
 export function piSwitch(line, key) {
   const match = /^PI-SWITCH (new|[0-9a-f-]{36}) ([0-9a-f]{64})$/.exec(line);

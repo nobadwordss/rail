@@ -5,7 +5,8 @@ import path from 'node:path';
 import {credentialFetch, personalExtensions} from './pi-profile.mjs';
 import {createRequire} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
-import {candidate, mac} from './review.mjs';
+import {publicRead} from './review-actions.mjs';
+import {mac} from './session-channel.mjs';
 
 const boot = Number(process.env.SRT_PI_BOOT);
 const wire = Number(process.env.SRT_PI_WIRE);
@@ -31,7 +32,7 @@ function emit(fields) {
 
 async function lookup(url, message, signal) {
   const command = 'srt_read ' + url;
-  if (!candidate(command)) throw Error('Expected a plain public HTTPS URL without query, credentials or port.');
+  if (!publicRead(command)) throw Error('Expected a plain public HTTPS URL without query, credentials or port.');
   if (active) throw Error('Another reviewed lookup is in progress.');
   active = true;
   let seq, proxy;

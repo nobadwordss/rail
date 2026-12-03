@@ -30,7 +30,7 @@ def public_lookup(target, proxy_url, lease_user=None):
     try:
         connection.request('GET', target.path or '/', headers={'Accept-Encoding': 'identity'})
         response = connection.getresponse()
-        if response.status >= 400:
+        if not 200 <= response.status < 300:
             return 22, f'HTTP {response.status}'
         body = bytearray()
         while len(body) < 40001:
@@ -76,7 +76,9 @@ def install(ui, Agent):
     def handle(self,text):
         state['epoch']+=1;state['msg']=''
         # Only direct physical TUI input, not slash expansion, tools, files, images, transcript or summaries.
-        if not self.busy and text.strip() and not text.lstrip().startswith(('/','!','@')):
+        if dispatch_push and dispatch_push(self,text):
+            return None
+        if reads and not self.busy and text.strip() and not text.lstrip().startswith(('/','!','@')):
             user=self.expand_pastes(text);state['msg']=user if len(user)<=2048 and '[Image #' not in user else ''
         return original(self,text)
     def mac(b):return hmac.new(key,b,hashlib.sha256).hexdigest()
@@ -116,7 +118,10 @@ def install(ui, Agent):
                 blocked=self.pre_bash_hook(command)
                 if blocked:return 'bash: blocked by hook: '+str(blocked)
             self._check_cancel()
-            epoch=state['epoch'];seq=emit('read',command=command,message=state['msg']);deadline=time.monotonic()+16
+            epoch=state['epoch'];message=state['msg']
+            if message.startswith('fh-read '):
+                state['msg']=''  # literal one-read instruction, including denied attempts
+            seq=emit('read',command=command,message=message);deadline=time.monotonic()+16
             try:
                 while time.monotonic()<deadline:
                     self._check_cancel()
@@ -143,9 +148,11 @@ def install(ui, Agent):
             except (OSError, ValueError, http.client.HTTPException):
                 return 'Reviewed lookup failed; no retry.'
             finally:emit('end',call=seq)
+    dispatch_push = None
     if reads:
-        ui.Interactive.handle=handle;Agent.tool_bash=bash
+        Agent.tool_bash=bash
     if os.environ.get('FH_PUSH_GRAPH'):
         from push_intent import install as install_push
-        install_push(ui, publish)
+        dispatch_push = install_push(ui, publish)
+    ui.Interactive.handle = handle
     return request_resume

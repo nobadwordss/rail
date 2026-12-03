@@ -1,6 +1,7 @@
 // Discover installations without executing any program from PATH or from the checkout.
 import fs from 'node:fs';
 import path from 'node:path';
+import upstream from './upstream-versions.json' with {type:'json'};
 export const inside=(p,base)=>p===base || p.startsWith(base+path.sep);
 export function layout({cwd,home,dir,env,agent="freehand"}) {
   cwd=fs.realpathSync(cwd); home=fs.realpathSync(home); dir=fs.realpathSync(dir);
@@ -21,13 +22,13 @@ export function layout({cwd,home,dir,env,agent="freehand"}) {
   }
   const pkg=installed(path.resolve(path.dirname(executable('srt')),'..'));
   const meta=JSON.parse(fs.readFileSync(path.join(pkg,'package.json'),'utf8'));
-  if(meta.name!=='@anthropic-ai/sandbox-runtime'||meta.version!=='0.0.83')throw Error('Expected SRT 0.0.83');
+  if(meta.name!=='@anthropic-ai/sandbox-runtime'||meta.version!==upstream.srt)throw Error(`Expected SRT ${upstream.srt}`);
   if (agent === 'pi') {
     const pi = executable('pi');
     const piRoot = path.resolve(path.dirname(pi), '../..');
     const metadata = JSON.parse(fs.readFileSync(path.join(piRoot, 'package.json'), 'utf8'));
-    if (metadata.name !== '@earendil-works/pi-coding-agent' || metadata.version !== '1.7.0') {
-      throw Error('srt pi requires the npm distribution @earendil-works/pi-coding-agent@1.7.0');
+    if (metadata.name !== '@earendil-works/pi-coding-agent' || metadata.version !== upstream.pi) {
+      throw Error(`srt pi requires the npm distribution @earendil-works/pi-coding-agent@${upstream.pi}`);
     }
     return {cwd, pkg, pi, safe};
   }

@@ -16,7 +16,6 @@ APPROVE = {'/push approve', '푸시 허용', '명시적 허용', '명시적으�
 
 
 def install(ui, authorize):
-    original = ui.Interactive.handle
     open_session = ui.Interactive.open
     menu = ui.Interactive.menu_commands
     ui.Interactive.menu_commands = lambda self: {**menu(self), '/push':'Preview: /push [repo] · Send current HEAD: /push now repo'}
@@ -100,13 +99,13 @@ def install(ui, authorize):
             # A status hint is not a standing approval. Keep it visible across
             # ordinary conversation; qualified/negative push text drops it too.
             pending.cancel(keep_focus=not re.search(r'푸시|push|취소|잠깐|중지|멈춰', text, re.I))
-            return original(self,text)
+            return False
         if line in APPROVE and not line.startswith('/') and not pending.offered():
-            return original(self,text)
+            return False
         if self.busy or '\n' in text or '\r' in text:
             pending.cancel()
             self.say('진행 중인 턴 또는 여러 줄 입력에서는 푸시를 승인하지 않습니다.', 'warn')
-            return
+            return True
         try:
             if explicit:
                 # The person, not a model/tool, names the repository in this input.
@@ -121,7 +120,7 @@ def install(ui, authorize):
             elif directive or line in APPROVE:
                 if directive and not pending.focus():
                     self.say('고정된 푸시 대상이 없습니다. /push now 상대경로 로 저장소를 지정하면 한 번에 보냅니다 (현재 저장소: /push now .).')
-                    return
+                    return True
                 if not directive and not pending.offered():
                     raise Refused('승인할 푸시 제안이 없습니다.')
                 target = pending.take(inspect, instruction=bool(directive))
@@ -163,4 +162,5 @@ def install(ui, authorize):
         except (OSError, UnicodeError, http.client.HTTPException, subprocess.TimeoutExpired):
             pending.cancel()
             self.say('확인 또는 전송이 완료되지 않았습니다. 원격 상태를 확인하세요. 자동 재시도 없음.', 'warn')
-    ui.Interactive.handle = handle
+        return True
+    return handle  # caller owns the single foreground input hook

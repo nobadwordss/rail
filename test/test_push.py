@@ -98,7 +98,9 @@ class Push(unittest.TestCase):
             def handle(this,text):return 'ordinary input'
             def say(this,text,*a):this.notes.append(text)
         calls=[]
-        intent.install(SimpleNamespace(Interactive=UI),lambda t,send:(calls.append(t),send('private'))[1]);u=UI();u.open(self.root)
+        dispatch=intent.install(SimpleNamespace(Interactive=UI),lambda t,send:(calls.append(t),send('private'))[1]);u=UI();u.open(self.root)
+        normal=u.handle
+        u.handle=lambda text: None if dispatch(u,text) else normal(text)
         return u,calls
 
     def track_ahead(self):

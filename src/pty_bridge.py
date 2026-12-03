@@ -1,4 +1,4 @@
-"""Trusted terminal relay. fd 3: completed physical pastes; fd 4: parent ACK.
+"""Trusted terminal relay. fd 3: physical image gestures; fd 4: parent ACK.
 Neither descriptor nor the outer terminal is inherited by the sandbox.
 """
 import errno
@@ -7,71 +7,37 @@ import json
 import os
 from pathlib import Path
 import pty
-import re
 import select
 import signal
 import sys
 import termios
 import tty
-from urllib.parse import urlsplit
 
 # -I ignores the script directory; import only our host-controlled sibling.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from display import Display
 
 START, END = b'\x1b[200~', b'\x1b[201~'
-LIMIT = 64 * 1024
-LINK = re.compile(r'''(?:^|[\s(<\["'])((?:https?://)[^\s<>"'`]+)''', re.I)
-
-
-def origins(data):
-    result = set()
-    for m in LINK.finditer(data.decode('utf8', 'replace')):
-        try:
-            url = urlsplit(m[1].rstrip('.,;!)]}'))
-            if url.username is not None or '\\' in m[1] or not url.hostname:
-                continue
-            result.add((url.hostname, url.port if url.port is not None else (443 if url.scheme.lower() == 'https' else 80)))
-        except ValueError:
-            continue
-    return sorted(result)[:64]
-
 
 class Paste:
+    """Count physical Ctrl+V outside bracketed paste. Never retain or interpret pasted text."""
     def __init__(self):
-        self.buf = b''
-        self.content = None
-        self.overflow = False
+        self.tail = b''
+        self.pasting = False
 
-    def feed(self, chunk, keys=None):
-        self.buf += chunk
-        events = []
+    def feed(self, chunk):
+        data, count = self.tail + chunk, 0
         while True:
-            marker = END if self.content is not None else START
-            pos = self.buf.find(marker)
+            marker = END if self.pasting else START
+            pos = data.find(marker)
             if pos < 0:
-                # Only a suffix which could be the start of the marker is pending.
-                n = next((n for n in range(len(marker)-1, 0, -1) if self.buf.endswith(marker[:n])), 0)
-                head, self.buf = self.buf[:len(self.buf)-n], self.buf[len(self.buf)-n:]
-            else:
-                head, self.buf = self.buf[:pos], self.buf[pos+len(marker):]
-            if keys is not None and self.content is None and b'\x16' in head:
-                keys.append(head.count(b'\x16'))
-            if self.content is not None and not self.overflow:
-                if len(self.content) + len(head) <= LIMIT:
-                    self.content.extend(head)
-                else:
-                    self.overflow = True
-                    self.content.clear()
-            if pos < 0:
-                break
-            if marker == START:
-                self.content, self.overflow = bytearray(), False
-            else:
-                if not self.overflow:
-                    events.extend(origins(self.content))
-                self.content = None
-        return events
+                n = next((i for i in range(len(marker)-1, 0, -1) if data.endswith(marker[:i])), 0)
+                self.tail = data[len(data)-n:]
+                return count if self.pasting else count + data[:len(data)-n].count(b'\x16')
+            if not self.pasting:
+                count += data[:pos].count(b'\x16')
+            self.pasting = not self.pasting
+            data = data[pos+len(marker):]
 
 
 def writeall(fd, data):
@@ -112,14 +78,9 @@ def main():
                 data = os.read(0, 8192)
                 if not data:
                     break
-                keys = [] if os.environ.get('FH_IMAGE_INPUT') == '1' else None
-                grants = [] if basic else detector.feed(data, keys)
+                keys = detector.feed(data) if not basic and os.environ.get('FH_IMAGE_INPUT') == '1' else 0
                 if keys:
-                    writeall(3, json.dumps({'imageKeys': min(4, sum(keys))}).encode() + b'\n')
-                    if os.read(4, 1) != b'+':
-                        break
-                if grants:
-                    writeall(3, json.dumps(grants).encode() + b'\n')
+                    writeall(3, json.dumps({'imageKeys': min(4, keys)}).encode() + b'\n')
                     if os.read(4, 1) != b'+':
                         break
                 writeall(master, data)
