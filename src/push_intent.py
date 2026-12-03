@@ -1,121 +1,15 @@
-"""Foreground push decisions. A model may propose; only direct TUI input can consume."""
-from dataclasses import dataclass
-import os
+"""Foreground FreeHand push decisions. A model can display scope, not authorize a send."""
 import http.client
-from pathlib import Path
 import re
 import subprocess
-import threading
-import time
 
+from push_scope import Changed, Pending, git, inspect, locate, startup_focus
 from push_transport import Refused, transport
 
 
-@dataclass(frozen=True)
-class Target:
-    repo: Path
-    url: str
-    branch: str
-    oid: str
-
-    @property
-    def refspec(self):
-        return f'{self.oid}:refs/heads/{self.branch}'
-
-
-class Pending:
-    """One displayed proposal shared by the TUI and its tool worker."""
-    def __init__(self, clock=time.monotonic):
-        self.clock = clock
-        self._lock = threading.Lock()
-        self._epoch = 0
-        self._target = None
-        self._expires = 0
-
-    def prepare(self):
-        with self._lock:
-            return self._epoch
-
-    def offer(self, target, *, epoch=None, display=None):
-        with self._lock:
-            if epoch is not None and self._epoch != epoch:
-                raise Refused('입력이 바뀌어 푸시 제안을 취소했습니다.')
-            if self._target and self.clock() < self._expires:
-                raise Refused('이미 표시된 푸시 요청이 있습니다. 교체하려면 먼저 /push cancel을 입력하세요.')
-            if display:
-                display()
-            self._target, self._expires = target, self.clock() + 120
-
-    def cancel(self):
-        with self._lock:
-            self._epoch += 1
-            self._target = None
-
-    def offered(self):
-        with self._lock:
-            return self._target is not None
-
-    def take(self, inspect):
-        with self._lock:
-            # Consume before verification, including failed or expired attempts.
-            self._epoch += 1
-            target, self._target = self._target, None
-            if target is None or self.clock() >= self._expires:
-                raise Refused('승인할 요청이 없거나 만료됐습니다. /push로 대상을 다시 확인하세요.')
-        if inspect(target.repo) != target:
-            raise Refused('저장소·원격·브랜치·커밋이 바뀌었습니다. 푸시하지 않았습니다.')
-        return target
-
-
-URL = re.compile(r'https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}')
-BRANCH = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,199}')
-
-
-def git(repo, *args):
-    # Local metadata only. Never run a shell or put operation credentials in Git.
-    return subprocess.run([os.environ['FH_GIT'], '-C', str(repo), *args],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          timeout=5, check=False)
-
-
-def field(repo, *args):
-    result = git(repo, *args)
-    if result.returncode or not result.stdout.endswith(b'\n'):
-        raise Refused('Git 저장소·현재 브랜치·origin을 확인할 수 없습니다.')
-    return result.stdout[:-1].decode('utf-8', 'strict')
-
-
-def locate(root, name):
-    root = Path(root).resolve()
-    arg = Path(name or '.')
-    if arg.is_absolute() or '..' in arg.parts or any(ord(c) < 32 or ord(c) == 127 for c in str(arg)):
-        raise Refused('현재 프로젝트 안의 상대 경로만 쓸 수 있습니다.')
-    repo = (root / arg).resolve(strict=True)
-    if not repo.is_relative_to(root) or not (repo / '.git').is_dir() or (repo/'.git').is_symlink():
-        raise Refused('프로젝트 안의 일반 Git 저장소 루트를 지정하세요.')
-    return repo
-
-
-def inspect(repo):
-    if repo.resolve() != repo or (repo/'.git').is_symlink() or not (repo/'.git').is_dir():
-        raise Refused('저장소 경로가 변경됐습니다.')
-    url = field(repo, 'remote', 'get-url', '--push', '--all', 'origin')
-    ref = field(repo, 'symbolic-ref', '--quiet', 'HEAD')
-    if not ref.startswith('refs/heads/'):
-        raise Refused('로컬 브랜치를 체크아웃한 상태에서만 승인할 수 있습니다.')
-    branch = ref[len('refs/heads/') :]
-    oid = field(repo, 'rev-parse', '--verify', 'HEAD^{commit}')
-    if (not URL.fullmatch(url) or url.rsplit('/',1)[-1] in {'.','..','.git'} or
-        not BRANCH.fullmatch(branch) or git(repo,'check-ref-format','refs/heads/'+branch).returncode or
-        not re.fullmatch('[0-9a-f]{40}',oid)):
-        raise Refused('단일 GitHub HTTPS origin, 일반 브랜치, 전체 SHA-1 커밋이 필요합니다.')
-    # A detached transfer must not silently skip hooks or repository-specific push policies.
-    names = git(repo,'config','--local','--no-includes','--name-only','--list','-z')
-    if names.returncode or any(n.startswith((b'include.',b'includeif.',b'url.',b'push.',b'http.',b'credential.'))
-            or n in (b'core.hookspath', b'remote.origin.mirror', b'remote.origin.push', b'remote.origin.receivepack', b'extensions.worktreeconfig')
-            for n in names.stdout.lower().split(b'\0')) or os.path.lexists(repo/'.git/hooks/pre-push'):
-        raise Refused('별도 Git 전송 설정이나 pre-push 훅이 있어 이 기능 대신 일반 Git을 사용해야 합니다.')
-    return Target(repo,url,branch,oid)
+# Match a complete affirmative instruction, not words embedded in a question,
+# negation, quote, paste placeholder or request to commit new changes.
+PUSH = re.compile(r'(?:(?:좋아|좋습니다)[, ]+)?(?:이제 +)?(?P<commit>커밋 +)?(?:원격(?:에)? +)?푸시(?:하자|해(?: *줘| *주세요)?|하세요|합시다)[.!]?')
 
 
 APPROVE = {'/push approve', '푸시 허용', '명시적 허용', '명시적으로 허용', '원격 푸시해 명시적 허용임'}
@@ -125,13 +19,15 @@ def install(ui, authorize):
     original = ui.Interactive.handle
     open_session = ui.Interactive.open
     menu = ui.Interactive.menu_commands
-    ui.Interactive.menu_commands = lambda self: {**menu(self), '/push':'Preview a one-time Git push (/push [relative repo])'}
+    ui.Interactive.menu_commands = lambda self: {**menu(self), '/push':'Preview: /push [repo] · Send current HEAD: /push now repo'}
 
-    def offer(self, name, epoch):
-        target = inspect(locate(self.cwd, name))
+    def show(self, target, epoch, *, reply=True):
         summary = f'{target.url}  {target.refspec}'
-        self._srt_push_pending.offer(target, epoch=epoch, display=lambda: self.say(
-            f'[SRT 일반 푸시 · 아직 전송 전] {summary}\n다음 입력: 푸시 허용 | 취소: /push cancel (2분 유효)'))
+        hint = '실행: 푸시하자 | 취소: /push cancel'
+        if reply:
+            hint += ' | 단순 동의 답변은 2분 유효'
+        self._srt_push_pending.offer(target, epoch=epoch, reply=reply, display=lambda: self.say(
+            f'[SRT 일반 푸시 · 아직 전송 전] {summary}\n{hint}'))
         return f'제안 표시됨: {summary}. 아직 승인·전송되지 않았습니다.'
 
     def opened(self, directory):
@@ -154,7 +50,7 @@ def install(ui, authorize):
                 if self.agent.pre_bash_hook and self.agent.pre_bash_hook(cmd):
                     return '로컬 정책이 푸시 제안을 거절했습니다.'
                 # A proposal is never a shell command or a network request.
-                return offer(self, cmd[len(prefix):].strip() or '.', epoch)
+                return show(self, inspect(locate(self.cwd, cmd[len(prefix):].strip() or '.')), epoch)
             except Refused as exc:
                 return str(exc)
             except (OSError, UnicodeError, subprocess.TimeoutExpired):
@@ -164,27 +60,78 @@ def install(ui, authorize):
 
     ui.Interactive.open = opened
 
+    banner = ui.Interactive.banner
+    footer = ui.Interactive.footer_parts
+
+    def initial_status(self):
+        banner(self)  # display after transcript replay, never derive intent from it
+        try:
+            t = startup_focus(self.cwd)
+            if t:
+                show(self, t, self._srt_push_pending.prepare(), reply=False)
+        except (Refused, OSError, UnicodeError, subprocess.TimeoutExpired):
+            pass  # optional local status; a failed scan cannot authorize anything
+
+    def footer_with_focus(self):
+        head, level, tail = footer(self)
+        target = self._srt_push_pending.focus()
+        if target:
+            who = target.url.removeprefix('https://github.com/').removesuffix('.git')
+            tail = f'push: {who}:{target.branch}@{target.oid[:9]} · {tail}'
+        return head, level, tail
+
+    ui.Interactive.banner = initial_status
+    ui.Interactive.footer_parts = footer_with_focus
+
+    def publish(self, target):
+        result = authorize(target, lambda ticket: transport(target, ticket, self._srt_push_login.get(target.url)))
+        message = f'SRT {result}: {target.url} {target.refspec}'
+        self.say(message)
+        self.agent.add_user_context(message)
+
     def handle(self,text):
         # Read at the interactive input boundary, never from a transcript, tool
         # output, model response, queued text or slash expansion.
         pending = self._srt_push_pending
         line = text.strip()
-        if line in APPROVE and not line.startswith('/') and not pending.offered():
+        directive = PUSH.fullmatch(line)
+        explicit = line.startswith('/push now ') and bool(line[len('/push now '):].strip())
+        if not directive and line not in APPROVE and line != '/push' and not line.startswith('/push '):
+            # A status hint is not a standing approval. Keep it visible across
+            # ordinary conversation; qualified/negative push text drops it too.
+            pending.cancel(keep_focus=not re.search(r'푸시|push|취소|잠깐|중지|멈춰', text, re.I))
             return original(self,text)
-        if line not in APPROVE and line != '/push' and not line.startswith('/push '):
-            pending.cancel()
+        if line in APPROVE and not line.startswith('/') and not pending.offered():
             return original(self,text)
         if self.busy or '\n' in text or '\r' in text:
             pending.cancel()
             self.say('진행 중인 턴 또는 여러 줄 입력에서는 푸시를 승인하지 않습니다.', 'warn')
             return
         try:
-            if line in APPROVE:
-                target = pending.take(inspect)
-                result = authorize(target,lambda ticket: transport(target,ticket,self._srt_push_login.get(target.url)))
-                message = f'SRT {result}: {target.url} {target.refspec}'
-                self.say(message)
-                self.agent.add_user_context(message)
+            if explicit:
+                # The person, not a model/tool, names the repository in this input.
+                named = inspect(locate(self.cwd, line[len('/push now '):].strip()))
+                focus = pending.focus()
+                pending.cancel()
+                if focus and focus.repo == named.repo and focus != named:
+                    raise Changed(named.repo)
+                if inspect(named.repo) != named:
+                    raise Changed(named.repo)
+                publish(self, named)
+            elif directive or line in APPROVE:
+                if directive and not pending.focus():
+                    self.say('고정된 푸시 대상이 없습니다. /push now 상대경로 로 저장소를 지정하면 한 번에 보냅니다 (현재 저장소: /push now .).')
+                    return
+                if not directive and not pending.offered():
+                    raise Refused('승인할 푸시 제안이 없습니다.')
+                target = pending.take(inspect, instruction=bool(directive))
+                if directive and directive['commit']:
+                    work = git(target.repo, '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=normal')
+                    if work.returncode or work.stdout:
+                        raise Refused('미커밋 변경이 있거나 확인할 수 없어 커밋·푸시하지 않았습니다. 기존 HEAD만 보내려면 /push now 상대경로 를 사용하세요.')
+                publish(self, target)
+            elif line == '/push now':
+                raise Refused('저장소를 지정하세요: /push now 상대경로 (현재 저장소: /push now .)')
             elif line == '/push login' or line.startswith('/push login '):
                 pending.cancel()
                 t = inspect(locate(self.cwd,line[len('/push login'):].strip() or '.'))
@@ -196,11 +143,21 @@ def install(ui, authorize):
                             raise Refused('지원하지 않는 인증 형식입니다.')
                         self._srt_push_login[t.url] = secret
                 self.say('인증 입력 종료. 푸시를 승인하거나 실행하지 않았습니다.')
+                if secret:
+                    show(self, inspect(t.repo), pending.prepare(), reply=False)
             elif line == '/push cancel':
                 pending.cancel()
                 self.say('푸시 요청 취소.')
             else:
-                offer(self, line[len('/push'):].strip() or '.', pending.prepare())
+                target = inspect(locate(self.cwd, line[len('/push'):].strip() or '.'))
+                pending.cancel()
+                show(self, target, pending.prepare())
+        except Changed as exc:
+            self.say(str(exc), 'warn')
+            try:
+                show(self, inspect(locate(self.cwd, exc.repo.relative_to(self.cwd))), pending.prepare())
+            except (Refused, OSError, ValueError, subprocess.TimeoutExpired):
+                pending.cancel()
         except Refused as exc:
             self.say(str(exc),'warn')
         except (OSError, UnicodeError, http.client.HTTPException, subprocess.TimeoutExpired):

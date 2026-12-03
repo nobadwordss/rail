@@ -86,17 +86,67 @@ class Push(unittest.TestCase):
         with self.assertRaises(intent.Refused):intent.locate(self.root,'../nested')
         with self.assertRaises(intent.Refused):intent.locate(self.root,str(self.repo))
 
-    def test_foreground_only_real_git(self):
+    def console(self):
         class UI:
             busy=False
             def __init__(this):this.cwd=self.root;this.notes=[];this.context=[]
             def menu_commands(this): return {}
+            def banner(this): pass
+            def footer_parts(this): return 'model',None,'info'
             def open(this,d):this.agent=SimpleNamespace(tool_bash=lambda *a:'ordinary tool', add_user_context=this.context.append,
                     tools_gate=None,pre_bash_hook=None,_check_cancel=lambda:None)
             def handle(this,text):return 'ordinary input'
             def say(this,text,*a):this.notes.append(text)
         calls=[]
         intent.install(SimpleNamespace(Interactive=UI),lambda t,send:(calls.append(t),send('private'))[1]);u=UI();u.open(self.root)
+        return u,calls
+
+    def track_ahead(self):
+        git(self.repo, 'update-ref', 'refs/remotes/origin/main', intent.inspect(self.repo).oid)
+        git(self.repo, 'branch','--set-upstream-to=origin/main','main')
+        return self.commit('two')
+
+    def test_first_direct_request_after_resume_uses_visible_target(self):
+        target=self.track_ahead();u,calls=self.console();u.banner()
+        self.assertIn(target.oid,u.notes[-1]);self.assertIn('example/repo:main',u.footer_parts()[2]);self.assertEqual(calls,[])
+        u.handle('되었나?');u.handle('명시적 허용')  # an unrelated reply is not a push instruction
+        self.assertEqual(calls,[])
+        with patch.object(intent,'transport',lambda t,*_:tx.publish(t,self.server)):
+            u.handle('좋아 이제 커밋 푸시하자');u.handle('좋아 이제 커밋 푸시하자')
+        self.assertEqual(calls,[target]);self.assertEqual(self.posts,1);self.assertNotIn('push:',u.footer_parts()[2])
+
+    def test_pause_expired_dirty_and_changed_never_publish(self):
+        self.track_ahead();u,calls=self.console();u.banner();u.handle('푸시 허용 (아니 잠깐만)');u.handle('푸시하자')
+        self.assertEqual(calls,[])
+        u.banner();changed=self.commit('new');u.handle('커밋 푸시하자');self.assertEqual(calls,[])
+        self.assertIn(changed.oid,u.notes[-1]);(self.repo/'data').write_text('uncommitted')
+        u.handle('커밋 푸시하자');self.assertIn('미커밋',u.notes[-1]);self.assertEqual(calls,[])
+        clock=[0];u._srt_push_pending=intent.Pending(lambda:clock[0]);u.banner();clock[0]=121
+        # A displayed target is not an expiring permission; a fresh imperative
+        # rechecks it. A bare acknowledgement is never enough for startup status.
+        u.handle('푸시 허용');self.assertEqual(calls,[])
+        with patch.object(intent,'transport',lambda t,*_:tx.publish(t,self.server)):
+            u.handle('푸시하자')
+        self.assertEqual(calls,[changed])
+
+    def test_no_guess_for_multiple_repos_named_selection_is_the_instruction(self):
+        target=self.track_ahead();shutil.copytree(self.repo,self.root/'other')
+        u,calls=self.console();u.banner();self.assertIsNone(u._srt_push_pending.focus());u.handle('좋아 이제 커밋 푸시하자')
+        self.assertFalse(calls);self.assertIn('/push now',u.notes[-1]);u.handle('/push now');self.assertFalse(calls)
+        with patch.object(intent,'transport',lambda t,*_:tx.publish(t,self.server)):
+            u.handle('/push now nested')
+        self.assertEqual(calls,[target]);self.assertEqual(self.posts,1)
+
+    def test_no_approval_from_negation_quote_busy_or_tool(self):
+        self.track_ahead();u,calls=self.console()
+        for text in ('커밋 푸시하자?', '푸시하지 마', '“커밋 푸시하자”', '푸시 허용 (잠깐만)',
+                     '푸시하자\n취소', '검사가 끝나면 푸시해', '[Pasted text #1 +2 lines]'):
+            u.banner();u.handle(text);self.assertFalse(calls,text)
+        u.banner();u.busy=True;u.handle('푸시하자');u.busy=False;self.assertFalse(calls)
+        self.assertEqual(u.agent.tool_bash({'command':'/push now nested'},0),'ordinary tool');self.assertFalse(calls)
+
+    def test_foreground_only_real_git(self):
+        u,calls=self.console()
         propose=lambda:u.agent.tool_bash({'command':'fh-propose-push nested'},0)
         with patch.object(intent,'transport',lambda target,ticket,token:tx.publish(target,self.server)):
             self.assertEqual(u.agent.tool_bash({'command':'푸시 허용'},0),'ordinary tool');propose()

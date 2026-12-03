@@ -18,19 +18,21 @@ class UI:
     busy = False
     def open(self, directory): self.cwd = directory; self.agent = Agent()
     def menu_commands(self): return {}
+    def banner(self): pass
+    def footer_parts(self): return '',None,''
     def handle(self,text): pass
     def say(self,text,*args): pass
 
 fixture=Push();fixture.setUp()
 try:
     review_client.install(SimpleNamespace(Interactive=UI),Agent)
-    u=UI();u.open(fixture.root)
+    fixture.track_ahead()
+    u=UI();u.open(fixture.root);u.banner()
     def send(t,ticket,token):
         assert ticket.startswith('srt.') and not token
         return tx.publish(t,fixture.server)
     with patch.object(intent,'transport',send):
-        u.agent.tool_bash({'command':'fh-propose-push nested'},0)
         assert fixture.posts==0
-        u.handle('원격 푸시해 명시적 허용임');assert fixture.posts==1
+        u.handle('좋아 이제 커밋 푸시하자');assert fixture.posts==1
 finally:
     fixture.doCleanups()
