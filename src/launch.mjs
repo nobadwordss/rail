@@ -107,6 +107,13 @@ async function launch(args,hostEnv){
     if(!doctor)safe.FH_SESSION_CHANNEL='1';
     if(!doctor&&!piMode)safe.FH_IMAGE_INPUT='1';
     if(model){safe.FH_REVIEW='1';}
+    if(model&&!piMode&&!doctor){
+      // Read-only to the sandbox. Local graph queries must never execute using
+      // mutable project Git config, replace refs, grafts or hooks.
+      safe.FH_PUSH_GRAPH=path.join(run,'push-graph.git');
+      for(const sub of ['objects','refs'])fs.mkdirSync(path.join(safe.FH_PUSH_GRAPH,sub),{recursive:true});
+      fs.writeFileSync(path.join(safe.FH_PUSH_GRAPH,'HEAD'),'ref: refs/heads/unborn\n');
+    }
     process.env.PATH=systemPath;
     const mod=await import(pathToFileURL(path.join(pkg,'dist/index.js'))); manager=mod.SandboxManager;
     if(manager.askCallbackDenyReason!==true)throw Error('Reasoned denial unavailable');
@@ -135,7 +142,7 @@ async function launch(args,hostEnv){
       const {createResolvedAddressGuard}=await import(pathToFileURL(path.join(pkg,'dist/sandbox/resolved-address-guard.js')));
       const lookup=createResolvedAddressGuard(cfg.network).lookupFor(443);
       const publicAddress=host=>new Promise(resolve=>{const t=setTimeout(()=>resolve(false),1800);lookup(host,{all:true},(err,ips)=>{clearTimeout(t);resolve(!err&&ips?.length>0);});});
-      reviews=new Reviews({key,policy,manager,forbidden,publicAddress,modelCall:provider(model,token),reply:value=>{
+      reviews=new Reviews({key,policy,manager,forbidden,publicAddress,publishEnabled:!piMode,modelCall:provider(model,token),reply:value=>{
         const f=path.join(run,'review-reply');fs.writeFileSync(f+'.new',JSON.stringify(value));fs.renameSync(f+'.new',f);
       }});
     }

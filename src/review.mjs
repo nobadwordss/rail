@@ -7,6 +7,14 @@ import {endpoint} from './policy.mjs';
 export const mac=(key,text)=>createHmac('sha256',key).update(text).digest('hex');
 const reasons={allow:'This public lookup matches the user request.',deny:'The user request does not authorize this destination or data transfer.',ask:'Review is uncertain or unavailable. Ask the user before connecting.'};
 const sensitive=/(?:sk-[\w-]{8}|gh[pousr]_|github_pat_|eyJ[\w-]{12}|-----BEGIN|\b(?:bearer|token|password|api[_ -]?key|authorization|cookie|secret)\s*[:= ]\s*\S|[\w+/=-]{48,})/i;
+// Signed by the protected TUI only after a foreground decision. Never feed a
+// write operation to the public-document reviewer or cache a publish approval.
+function publishTarget(t) {
+  return t && typeof t.url==='string' && /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/.test(t.url) &&
+    !['.', '..', '.git'].includes(t.url.split('/').at(-1)) && !/[\r\n]/.test(t.url) &&
+    typeof t.branch==='string' && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(t.branch) && !/[\r\n]/.test(t.branch) &&
+    typeof t.oid==='string' && /^[0-9a-f]{40}$/.test(t.oid) && t.oid.length===40;
+}
 export function candidate(command){
   if(typeof command!=='string'||command.length>640)return null;
   const m=/^(?:fh-read |srt_read |(?:\/usr\/bin\/)?curl (?:-fsS )?)(https:\/\/[A-Za-z\d.-]+(?:\/[A-Za-z\d_/.~-]*)?)$/.exec(command);
@@ -39,15 +47,30 @@ export function provider(model,token,send=fetch){return async ({host,command,mes
   return v.decision; // use a fixed one-line explanation: never copy secrets/model text into a diagnostic file
 };}
 export class Reviews {
-  constructor({key,modelCall,policy,manager,reply,forbidden=()=>false,publicAddress=async()=>true,timeout=20000}){Object.assign(this,{key,modelCall,policy,manager,reply,forbidden,publicAddress,timeout});this.seq=0;this.cache=new Map();this.leases=new Map();this.stats={candidates:0,calls:0,allow:0,deny:0,ask:0,humanNotices:0,cacheHits:0};this.closed=false;}
+  constructor({key,modelCall,policy,manager,reply,forbidden=()=>false,publicAddress=async()=>true,publishEnabled=false,timeout=20000}){Object.assign(this,{key,modelCall,policy,manager,reply,forbidden,publicAddress,publishEnabled,timeout});this.seq=0;this.cache=new Map();this.leases=new Map();this.stats={candidates:0,calls:0,allow:0,deny:0,ask:0,humanNotices:0,cacheHits:0};this.closed=false;}
   summary(){return {...this.stats,approvalRate:this.stats.candidates?this.stats.allow/this.stats.candidates:null};}
+  lease(seq,destination,ms){
+    const id=mac(this.key,`lease:${seq}`);
+    this.manager.registerCommandNetworkLists(id,{allowedDomains:[destination]});
+    this.leases.set(id,setTimeout(()=>this.release(id),ms).unref());
+  }
   release(id){const timer=this.leases.get(id);if(timer){clearTimeout(timer);this.manager.unregisterCommandNetworkLists(id);this.leases.delete(id);}}
   close(){this.closed=true;for(const id of this.leases.keys())this.release(id);}
   async frame(line){
     if(this.closed||line.length>16384)return;
     const m=/^FH2 ([0-9a-f]{64}) ([A-Za-z0-9+/=]+)$/.exec(line);if(!m||!timingSafeEqual(Buffer.from(m[1],'hex'),Buffer.from(mac(this.key,m[2]),'hex')))return;
-    const {seq,op,command,message,call}=JSON.parse(Buffer.from(m[2],'base64').toString());if(!Number.isSafeInteger(seq)||seq<=this.seq)return;this.seq=seq;
+    const {seq,op,command,message,call,target}=JSON.parse(Buffer.from(m[2],'base64').toString());if(!Number.isSafeInteger(seq)||seq<=this.seq)return;this.seq=seq;
     if(op==='end'){this.release(mac(this.key,`lease:${call}`));return;}
+    if(op==='publish') {
+      const host='github.com', dest=host+':443';
+      const allow=this.publishEnabled && publishTarget(target) && !this.forbidden(host) && !this.policy.refused.has(dest) && await this.publicAddress(host);
+      if(this.closed || this.seq!==seq)return;
+      const ok=Boolean(allow && !this.policy.refused.has(dest));
+      if(ok)this.lease(seq,dest,90000);
+      this.policy.audit(host,'explicit-push',ok?'allow':'deny');
+      this.reply({seq,decision:ok?'allow':'deny'});
+      return;
+    }
     if(op!=='read')return;
     const e=candidate(command);const answer=(decision)=>{if(!this.closed&&this.seq===seq)this.reply({seq,decision,reason:reasons[decision]??''});};
     if(!e||this.forbidden(e.host)){answer('deny');return;}
@@ -66,8 +89,7 @@ export class Reviews {
     if(p.refused.has(e.key))outcome='deny';
     this.stats[outcome]++;p.audit(e.host,'reviewer',outcome);
     if(outcome==='allow'){
-      p.count=0;const id=mac(this.key,`lease:${seq}`);this.manager.registerCommandNetworkLists(id,{allowedDomains:[e.key]});
-      this.leases.set(id,setTimeout(()=>this.release(id),this.timeout).unref());
+      p.count=0;this.lease(seq,e.key,this.timeout);
     }else{p.report(e.key,reasons[outcome]);if(!p.pending.has(e.key)&&p.pending.size<4096){p.pending.add(e.key);if(outcome==='ask'||++p.count===3){this.stats.humanNotices++;p.notice();}}}
     answer(outcome);
   }

@@ -12,3 +12,34 @@ test('end/cancel while model is pending discards late verdict',async()=>{let fin
 test('Responses provider sends only specified evidence, store false, no tools; validates final response',async()=>{let sent;const send=async(url,opts)=>{assert.equal(url,'https://api.openai.com/v1/responses');sent=JSON.parse(opts.body);const text=JSON.stringify({decision:'allow',reason:'Public docs.'});return new Response('data: '+JSON.stringify({type:'response.completed',response:{status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]}})+'\n\n');};assert.equal(await provider('test',()=>'test',send)({host:'a.example',command:cmd,message:msg}),'allow');assert.deepEqual(sent.tools,[]);assert.equal(sent.store,false);assert.deepEqual(Object.keys(JSON.parse(sent.input[0].content[0].text)),['host','port','user_message','command']);await assert.rejects(provider('test',()=>'test',async()=>new Response('data: [DONE]\n'))({}));});
 test('path discovery outside Korean projects tree; local PATH shadow ignored',()=>{const tmp=fs.mkdtempSync(path.join(import.meta.dirname,'.layout-'));try{const h=tmp,repo=path.join(h,'dev','example');for(const d of ['.freehand','dev/example/.git','.local/lib/runner','.local/lib/srt/dist','.local/bin','.local/venv/bin'])fs.mkdirSync(path.join(h,d),{recursive:true});const bin=path.join(h,'.local/bin'),p=path.join(h,'.local/venv/bin/python');fs.writeFileSync(p,'', {mode:0o700});fs.writeFileSync(bin+'/freehand','#!'+p+'\n',{mode:0o700});fs.writeFileSync(h+'/.local/lib/srt/package.json',JSON.stringify({name:'@anthropic-ai/sandbox-runtime',version:'0.0.83'}));fs.writeFileSync(h+'/.local/lib/srt/dist/cli.js','',{mode:0o700});fs.symlinkSync('../lib/srt/dist/cli.js',bin+'/srt');const args={cwd:repo,home:h,dir:h+'/.local/lib/runner',env:{PATH:repo+':'+bin}};assert.equal(layout(args).interpreter,p);assert.throws(()=>layout({...args,dir:repo}));assert.throws(()=>layout({...args,cwd:h}));}finally{fs.rmSync(tmp,{recursive:true,force:true});}});
 test('Python bootstrap → signed JS reviewer → private reply → exact GET proxy ticket (no real network)',async()=>{const tmp=fs.mkdtempSync(path.join(import.meta.dirname,'.wire-'));const h=harness({reply:r=>fs.writeFileSync(path.join(tmp,'review-reply'),JSON.stringify(r))});const child=spawn('/usr/bin/python3',['-I','-B',path.join(import.meta.dirname,'wire_fixture.py')],{env:{...process.env,FH_REVIEW:'1',HTTPS_PROXY:'http://srt:fixture@127.0.0.1:3128',FH_SRT_STATUS:tmp+'/denials'},stdio:['pipe','pipe','pipe'],timeout:5000});let out='';child.stdout.on('data',b=>out+=b);const exit=once(child,'exit');createInterface({input:child.stderr}).on('line',line=>h.reviews.frame(line));child.stdin.end(h.key);try{assert.equal((await exit)[0],0,out);assert.equal(out.trim(),mac(h.key,'lease:1'));assert.equal(h.calls.length,1);assert.equal(h.active.size,0);}finally{h.reviews.close();fs.rmSync(tmp,{recursive:true,force:true});}});
+
+const publish = {op:'publish',target:{url:'https://github.com/example/repo.git',branch:'main',oid:'1'.repeat(40)}};
+test('explicit publish has its own lease, no model verdict, no generic grant or reuse', async()=>{
+  const h=harness({publishEnabled:true});try{
+    await h.frame(1,publish);assert.equal(h.replies.at(-1).decision,'allow');assert.equal(h.calls.length,0);
+    assert.deepEqual(h.active.get(mac(h.key,'lease:1')),{allowedDomains:['github.com:443']});
+    assert.notEqual(await h.policy.ask({host:'github.com',port:443}),true);
+    await h.frame(2,{op:'end',call:1});await h.frame(1,publish);assert.equal(h.active.size,0);
+    h.policy.human('github.com:443',false);await h.frame(3,publish);assert.equal(h.replies.at(-1).decision,'deny');
+  }finally{h.reviews.close();}
+});
+test('publish disabled for other clients, static denial, private DNS, invalid or unsigned target', async()=>{
+  for(const [opts,target] of [[{},publish.target],[{publishEnabled:true,forbidden:()=>true},publish.target],
+    [{publishEnabled:true,publicAddress:async()=>false},publish.target],
+    ...['https://github.com/owner/..','https://other.example/a/b','https://github.com/a/b?x'].map(url=>[{publishEnabled:true},{...publish.target,url}])]){
+    const h=harness(opts);try{await h.reviews.frame('FH2 '+'0'.repeat(64)+' '+Buffer.from(JSON.stringify({...publish,seq:1})).toString('base64'));
+      assert.equal(h.reviews.seq,0);await h.frame(1,{...publish,target});assert.equal(h.replies.at(-1).decision,'deny');assert.equal(h.active.size,0);
+    }finally{h.reviews.close();}
+  }
+});
+test('foreground Korean push approval → signed host lease → real receive-pack → release',async()=>{
+  const tmp=fs.mkdtempSync(path.join(import.meta.dirname,'.wire-'));
+  const h=harness({publishEnabled:true,reply:r=>fs.writeFileSync(path.join(tmp,'review-reply'),JSON.stringify(r))});
+  const child=spawn('/usr/bin/python3',['-I','-B',path.join(import.meta.dirname,'push_wire_fixture.py')],{
+    env:{...process.env,TMPDIR:tmp,FH_REVIEW:'1',FH_IMAGE_INPUT:'0',FH_SRT_STATUS:tmp+'/denials'},stdio:['pipe','pipe','pipe'],timeout:8000});
+  let out='';child.stdout.on('data',b=>out+=b);const exit=once(child,'close');
+  createInterface({input:child.stderr}).on('line',line=>h.reviews.frame(line));child.stdin.end(h.key);
+  try{assert.equal((await exit)[0],0,out);assert.match(out,/원격 갱신 확인/);assert.equal(h.calls.length,0);
+    assert.deepEqual(h.logs,[['github.com','explicit-push','allow']]);assert.equal(h.active.size,0);
+  }finally{h.reviews.close();fs.rmSync(tmp,{recursive:true,force:true});}
+});

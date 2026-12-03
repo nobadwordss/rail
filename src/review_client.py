@@ -1,4 +1,4 @@
-"""Phase 2 handles only exact single anonymous lookups, never arbitrary shell scripts."""
+"""Protected channel for public document review and explicit one-shot publication."""
 import base64
 import ctypes
 import hashlib
@@ -84,6 +84,27 @@ def install(ui, Agent):
         frame=b'FH2 '+mac(b).encode()+b' '+b+b'\n';offset=0
         while offset<len(frame):offset+=os.write(wire,frame[offset:])
         return seq
+    def publish(target, send):
+        from push_intent import Refused
+        # Serialize with reads: single signed sequence and reply slot per launch.
+        with lock:
+            seq = emit('publish', target=dict(url=target.url, branch=target.branch, oid=target.oid))
+            deadline = time.monotonic() + 5
+            try:
+                while time.monotonic() < deadline:
+                    try:
+                        v = json.loads(reply.read_text())
+                    except (FileNotFoundError, ValueError):
+                        v = {}
+                    if v.get('seq') == seq:
+                        if v.get('decision') != 'allow':
+                            raise Refused('사용자는 승인했지만 네트워크 정책이 이 전송을 허용하지 않았습니다.')
+                        name = 'srt.' + base64.b64encode(mac(f'lease:{seq}'.encode()).encode()).decode()
+                        return send(name)
+                    time.sleep(.05)
+                raise Refused('푸시 전용 네트워크 승인이 만료됐습니다. 전송하지 않았습니다.')
+            finally:
+                emit('end',call=seq)
     def bash(self,args,k):
         command=args.get('command','');m=PATTERN.fullmatch(command) if isinstance(command,str) else None
         if not m or len(command)>640:return tool(self,args,k)
@@ -122,4 +143,7 @@ def install(ui, Agent):
                 return 'Reviewed lookup failed; no retry.'
             finally:emit('end',call=seq)
     ui.Interactive.handle=handle;Agent.tool_bash=bash
+    if os.environ.get('FH_PUSH_GRAPH'):
+        from push_intent import install as install_push
+        install_push(ui, publish)
     return request_resume
