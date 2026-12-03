@@ -11,11 +11,12 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createInterface} from 'node:readline';
 import {once} from 'node:events';
 import {config,checkParent,childEnv,masks} from './config.mjs';
+import {systemTool, systemPath, runtimeRoot} from './linux.mjs';
 import {layout} from './layout.mjs';
 import {Policy,endpoint} from './policy.mjs';
 
 const dir=path.dirname(fileURLToPath(import.meta.url)), home=os.homedir(), uid=process.getuid();
-const root=process.env.XDG_RUNTIME_DIR||`/run/user/${uid}`, hub=path.join(root,'freehand-srt');
+const root=runtimeRoot(home,uid,process.env.XDG_RUNTIME_DIR), hub=path.join(root,'freehand-srt');
 const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
 const quote=s=>`'${s.replaceAll("'", "'\\''")}'`;
 function owned(p){const s=fs.lstatSync(p); if(!s.isDirectory() || s.uid!==uid || (s.mode&0o077)) throw Error('Unsafe runtime directory: '+p);}
@@ -47,7 +48,7 @@ function adminServer(policy,metrics) {
 }
 async function launch(args,hostEnv){
   checkParent(hostEnv); // Never remove an upstream policy or start a host proxy from inside an outer sandbox.
-  if(process.platform!=='linux'||process.arch!=='x64'||uid===0)throw Error('Requires non-root Fedora x86-64');
+  if(process.platform!=='linux'||uid===0)throw Error('Requires a non-root Linux user');
   let model;
   if(args[0]==='--review'){
     model=args[1];if(typeof model!=='string'|| !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(model))throw Error('Expected --review MODEL [--resume SESSION]');
@@ -72,7 +73,10 @@ async function launch(args,hostEnv){
   const cfg=config(base,home,protectedPaths);
   const trusted=trustedList();
   if(model&&doctor)throw Error('Run doctor without --review');
-  const notifyEnv={PATH:'/usr/bin:/bin',HOME:home,XDG_RUNTIME_DIR:root,DBUS_SESSION_BUS_ADDRESS:`unix:path=${root}/bus`};
+  const notify = systemTool('notify-send', true);
+  const bash = systemTool('bash');
+  const shell = systemTool('sh');
+  const notifyEnv={PATH:systemPath,HOME:home,XDG_RUNTIME_DIR:root,DBUS_SESSION_BUS_ADDRESS:`unix:path=${root}/bus`};
   process.umask(0o077); owned(root);fs.mkdirSync(hub,{recursive:true,mode:0o700});owned(hub);
   const run=fs.mkdtempSync(path.join(hub,'run-')),id=path.basename(run),status=path.join(run,'denials');
   let selected,manager,server,child,unsubscribe,reviews,notices=0,stopping=false;
@@ -81,9 +85,10 @@ async function launch(args,hostEnv){
   try {
     // Keep the supervisor and all helper children free of ambient credentials or shell initializers.
     const safe=childEnv(hostEnv,home,status); for(const k of Object.keys(process.env))delete process.env[k]; Object.assign(process.env,safe);
+    safe.SHELL=bash; safe.FH_SH=shell; safe.FH_GIT=systemTool('git');
     if(!doctor)safe.FH_SESSION_CHANNEL='1';
     if(model){safe.FH_REVIEW='1';}
-    process.env.PATH='/usr/bin:/bin';
+    process.env.PATH=systemPath;
     const mod=await import(pathToFileURL(path.join(pkg,'dist/index.js'))); manager=mod.SandboxManager;
     if(manager.askCallbackDenyReason!==true)throw Error('Reasoned denial unavailable');
     const deps=manager.checkDependencies(); if(deps.errors.length||deps.warnings.length)throw Error([...deps.errors,...deps.warnings].join('; '));
@@ -92,7 +97,7 @@ async function launch(args,hostEnv){
     const log=path.join(run,'audit.jsonl'); let bytes=0;
     const audit=(host,stage,result)=>{const line=JSON.stringify({host,stage,result})+'\n';if(bytes>262144){fs.truncateSync(log);bytes=0;}fs.appendFileSync(log,line,{mode:0o600});bytes+=Buffer.byteLength(line);};
     const policy=new Policy({trusted,audit,report,
-      notice:()=>{notices++;const n=spawn('/usr/bin/notify-send',['FreeHand 네트워크 승인',`다른 터미널: pending ${id}`],{env:notifyEnv,stdio:'ignore',timeout:2500});n.on('error',()=>{});}
+      notice:()=>{notices++; console.error(`Pending network approval: freehand-srt pending ${id}`); if(!notify)return;const n=spawn(notify,['FreeHand 네트워크 승인',`다른 터미널: pending ${id}`],{env:notifyEnv,stdio:'ignore',timeout:2500});n.on('error',()=>{});}
     });
     server=adminServer(policy,()=>({...reviews?.summary(),totalHumanNotices:notices}));server.listen(path.join(run,'admin.sock'));await once(server,'listening');
     await manager.initialize(mod.SandboxRuntimeConfigSchema.parse(cfg),policy.ask);
@@ -116,14 +121,14 @@ async function launch(args,hostEnv){
     }
     const exe=interpreter;
     const checks=protectedPaths.map(p=>[p,fs.statSync(p).isDirectory()?'dir':'file']);
-    const cmd=['/usr/bin/python3','-I','-B',path.join(dir,'check.py'),JSON.stringify(checks),doctor?'doctor':'run',exe,'-I','-B',path.join(dir,'single_session.py'),...args].map(quote).join(' ');
-    const wrapped=await manager.wrapWithSandbox(cmd,'/bin/bash');
+    const cmd=[exe,'-I','-B',path.join(dir,'check.py'),JSON.stringify(checks),doctor?'doctor':'run',exe,'-I','-B',path.join(dir,'single_session.py'),...args].map(quote).join(' ');
+    const wrapped=await manager.wrapWithSandbox(cmd,bash);
     if(stopping || manager.getLinuxGlobPatternWarnings().length)throw Error('Interrupted or unsupported mask; refusing to start');
     if(doctor){
-      child=spawn('/bin/sh',['-c',wrapped],{env:safe,stdio:['ignore','inherit','inherit']});
+      child=spawn(shell,['-c',wrapped],{env:safe,stdio:['ignore','inherit','inherit']});
     }else{
       console.error(`FreeHand network session: ${id}. Host terminal: node ${dir}/launch.mjs pending ${id}`);
-      child=spawn('/usr/bin/python3',['-I','-B',path.join(dir,'pty_bridge.py'),wrapped],{env:safe,stdio:['inherit','inherit','inherit','pipe','pipe','pipe','pipe']});
+      child=spawn(systemTool('python3'),['-I','-B',path.join(dir,'pty_bridge.py'),wrapped],{env:safe,stdio:['inherit','inherit','inherit','pipe','pipe','pipe','pipe']});
       const live=child;
       live.stdio[5].on('error', stop);
       live.stdio[5].end(key);

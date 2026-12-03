@@ -86,7 +86,7 @@ def main():
         if os.environ.get('FH_SESSION_CHANNEL') == '1':
             os.dup2(5, 0); os.dup2(6, 2)
         os.closerange(3, os.sysconf('SC_OPEN_MAX'))
-        os.execl('/bin/sh', 'sh', '-c', sys.argv[1])
+        os.execl(os.environ.get('FH_SH', '/bin/sh'), 'sh', '-c', sys.argv[1])
     if os.environ.get('FH_SESSION_CHANNEL') == '1':
         os.close(5); os.close(6)
     def resize(*_):

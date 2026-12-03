@@ -26,7 +26,7 @@ class SnapshotProcesses:
                         omitted.append(':(top,exclude,literal)'+p.name)
             if omitted: args += ['--','.',*omitted]
         opts['env'] = env
-        return subprocess.run(['/usr/bin/git','-c','core.hooksPath=/dev/null',*args], **opts)
+        return subprocess.run([os.environ.get('FH_GIT', 'git'),'-c','core.hooksPath=/dev/null',*args], **opts)
 
 
 def install():

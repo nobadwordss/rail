@@ -4,7 +4,15 @@ srt-auto는 Anthropic Sandbox Runtime(SRT)에 규칙 기반 네트워크 정책�
 
 ## 설치와 실행
 
-검증 환경은 Fedora x86-64, Bash, Node 22.12 이상(`/usr/bin/node`), SRT 0.0.83, Python 콘솔 스크립트로 설치한 FreeHand 0.1.1이다. SRT의 Linux 의존성과 Git, gdbus가 필요하다. 일반 FreeHand에서 먼저 로그인한다. 설치된 `srt`와 `freehand`는 PATH의 신뢰 위치(`~/.local`, `/usr`, `/opt` 아래)에서 찾는다.
+일반 사용자 Linux 계정에서 실행한다. Bash, Node 22.12 이상, Python 3, Git, SRT 0.0.83, Python 콘솔 스크립트로 설치한 FreeHand 0.1.1이 필요하다. 설치에는 GNU coreutils·diffutils와 util-linux의 flock을 사용한다. 호스트에 SRT용 bubblewrap, socat, ripgrep과 사용자 네임스페이스·seccomp 지원이 필요하다. 먼저 일반 FreeHand에서 로그인한다. Node 경로는 설치할 때 확정하며, 데스크톱 알림 도구는 선택 사항이다.
+
+| 검증 환경 | 확인 범위 |
+|---|---|
+| Fedora x86-64 호스트 | 설치, 실제 SRT 격리와 체크포인트 복원 |
+| Debian Bookworm·Alpine x86-64 (rootless Podman) | 설치·업데이트, 정책·터미널 테스트. 실제 doctor는 컨테이너의 중첩 bind mount 제한으로 중단 |
+| x86-64·ARM64 CI | Debian·Alpine 사용자 공간에서 설치 및 회귀 검사. 각 호스트의 커널 격리는 로컬 doctor로 확인 |
+
+배포판 이름이나 CPU 이름으로 실행을 차단하지 않는다. SRT 0.0.83은 x86-64와 ARM64용 seccomp 도구를 포함한다. 새로운 환경에서는 아래 doctor가 두 검사를 모두 통과하는지 확인한다.
 
 이 저장소의 루트에서 실행한다.
 
@@ -20,7 +28,7 @@ srt freehand doctor
 srt freehand
 ```
 
-Fedora 기본 Bash처럼 `~/.bashrc.d/*`를 읽는 셸은 다음 탭부터 자동 적용된다. `srt freehand`는 리뷰어로 `gpt-6.2-sol`을 사용한다. 다른 모델은 `srt freehand --review MODEL`, 규칙만 쓰려면 `freehand-srt`로 실행한다. 다른 프로그램과 SRT 옵션은 원래 실행 파일로 전달한다.
+Bash 시작 설정이 `~/.bashrc.d/*`를 읽으면 새 탭부터 적용된다. 해당 구성이 없는 Bash에서는 `source "$HOME/.bashrc.d/freehand-srt.bash"`를 `~/.bashrc`에 한 번 추가한다. 다른 셸에서는 `~/.local/bin/freehand-srt --review MODEL`로 직접 실행할 수 있다. `srt freehand`는 리뷰어로 `gpt-6.2-sol`을 사용한다. 다른 모델은 `srt freehand --review MODEL`, 규칙만 쓰려면 `freehand-srt`로 실행한다. 다른 프로그램과 SRT 옵션은 원래 실행 파일로 전달한다.
 
 ## 대화 재개와 실행 취소
 
@@ -45,7 +53,7 @@ Fedora 기본 Bash처럼 `~/.bashrc.d/*`를 읽는 셸은 다음 탭부터 자�
 | `~/.local/lib/freehand-srt/` | 설치된 릴리스와 현재 릴리스를 선택하는 `current` 링크 |
 | `~/.local/bin/freehand-srt`, `~/.bashrc.d/freehand-srt.bash` | 현재 릴리스의 진입점을 가리키는 링크 |
 | `~/.freehand/` | 기존 대화, 인증, 체크포인트 |
-| `$XDG_RUNTIME_DIR/freehand-srt/run-*/` | 실행 중에만 쓰는 승인 소켓, 최근 거절 사유, 감사 기록 |
+| `$XDG_RUNTIME_DIR/freehand-srt/run-*/` | 실행 중에만 쓰는 승인 소켓, 최근 거절 사유, 감사 기록. XDG 경로와 /run/user/UID가 모두 없으면 ~/.local/state/srt-auto/runtime 사용 |
 
 업데이트도 `./install.sh` 한 번이다. 내용이 같으면 설치본을 재사용하고 버전이 달라지면 `current`를 원자적으로 전환한다. 실행 중인 대화는 시작 당시 버전을 계속 사용한다. 기존 사용자 파일과 관리 대상이 충돌하면 설치를 중단한다.
 

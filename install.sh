@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fedora Bash integration. One release pointer selects both entry points.
+# Linux Bash integration. One release pointer selects both entry points.
 set -euo pipefail
 umask 077
 src=$(cd -- "$(dirname -- "$0")/src" && pwd -P)
@@ -30,6 +30,16 @@ stage=$(mktemp -d "$base/.install.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 mkdir "$stage/files"
 install -m 600 -- "$src"/*.mjs "$src"/*.py "$src"/*.json "$src"/agent-guide.md "$src/srt.bash" "$stage/files/"
+# Pin the installed interpreter so later project-local PATH entries are ignored.
+node_bin=$(type -P node)
+node_bin=$(readlink -f -- "$node_bin")
+case $node_bin in
+  /usr/*|/opt/*|/nix/store/*|"$HOME"/.local/*) ;;
+  *) echo "Install Node in a trusted system or user installation tree." >&2; exit 1 ;;
+esac
+if [[ $node_bin =~ [[:space:]] ]]; then echo 'Node interpreter path contains whitespace' >&2; exit 1; fi
+"$node_bin" -e 'const [m,n]=process.versions.node.split(".").map(Number); process.exit(m>22 || m===22 && n>=12 ? 0 : 1)' || { echo 'Node 22.12+ required' >&2; exit 1; }
+{ printf '#!%s\n' "$node_bin"; tail -n +2 "$src/launch.mjs"; } > "$stage/files/launch.mjs"
 chmod 700 "$stage/files/launch.mjs"
 digest=$(cd "$stage/files" && sha256sum -- * | sha256sum)
 release="releases/${digest%% *}"

@@ -1,3 +1,4 @@
+import {systemPath} from './linux.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {privateNets,modelHosts} from './policy.mjs';
@@ -27,9 +28,9 @@ export function config(base,home,extraMasks) {
   return {filesystem:{...f,denyRead:[...f.denyRead,...extraMasks.map(path=>({path,literal:true}))]},network:{...n,allowedDomains:modelHosts.map(x=>x+':443'),strictAllowlist:false,allowAllUnixSockets:false,deniedResolvedAddresses:[...new Set([...n.deniedResolvedAddresses??[],...privateNets])]}};
 }
 export function checkParent(env) {
-  if(Object.entries(env).some(([k,v])=>v && /^(?:(?:http|https|all)_proxy|CLAUDE_CODE_HOST_(HTTP|SOCKS)_PROXY_PORT)$/i.test(k))) throw Error('An upstream proxy or outer SRT is active. Start from a normal Fedora terminal; do not strip the proxy environment.');
+  if(Object.entries(env).some(([k,v])=>v && /^(?:(?:http|https|all)_proxy|CLAUDE_CODE_HOST_(HTTP|SOCKS)_PROXY_PORT)$/i.test(k))) throw Error('An upstream proxy or outer SRT is active. Start from a normal host terminal; do not strip the proxy environment.');
 }
 export function childEnv(env,home,status) {
   const kept=Object.fromEntries(['TERM','COLORTERM','LANG','LC_ALL','LC_CTYPE','USER','LOGNAME','TZ'].filter(k=>env[k]).map(k=>[k,env[k]]));
-  return {...kept,HOME:home,PATH:`${home}/.local/bin:/usr/bin:/bin`,SHELL:'/bin/bash',FH_SRT_STATUS:status,GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',PYTHONNOUSERSITE:'1'};
+  return {...kept,HOME:home,PATH:`${home}/.local/bin:${systemPath}`,SHELL:'/bin/bash',FH_SRT_STATUS:status,GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',PYTHONNOUSERSITE:'1'};
 }

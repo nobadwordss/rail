@@ -5,12 +5,12 @@ export const inside=(p,base)=>p===base || p.startsWith(base+path.sep);
 export function layout({cwd,home,dir,env}) {
   cwd=fs.realpathSync(cwd); home=fs.realpathSync(home); dir=fs.realpathSync(dir);
   const state=path.join(home,'.freehand');
-  if([path.join(home,'.local'),path.join(home,'.config'),'/usr','/opt'].some(r=>inside(cwd,r)||inside(r,cwd)) || cwd.startsWith(home+'/.') || cwd==='/' || inside(home,cwd) || inside(cwd,state) || inside(state,cwd) || !fs.existsSync(path.join(cwd,'.git')))throw Error('Start from a Git repository root, not HOME or FreeHand state');
+  if([path.join(home,'.local'),path.join(home,'.config'),'/usr','/opt','/nix/store','/run/current-system'].some(r=>inside(cwd,r)||inside(r,cwd)) || cwd.startsWith(home+'/.') || cwd==='/' || inside(home,cwd) || inside(cwd,state) || inside(state,cwd) || !fs.existsSync(path.join(cwd,'.git')))throw Error('Start from a Git repository root, not HOME or FreeHand state');
   if(fs.realpathSync(state)!==state)throw Error('Unexpected FreeHand state symlink');
   const safe=p=>{if(!path.isAbsolute(p)||[cwd,state,'/tmp','/var/tmp','/dev/shm'].some(base=>inside(p,base)))throw Error('Keep host code and control files outside sandbox write roots: '+p);return p;};
   // Only conventional host-owned install trees, not another agent-writable project or CWD on PATH.
-  const locations=[path.join(home,'.local'),'/usr','/opt'];
-  const installed=p=>{safe(p);if(!locations.some(base=>inside(p,base)))throw Error('Use a reviewed installation under ~/.local, /usr or /opt');return p;};
+  const locations=[path.join(home,'.local'),'/usr','/opt','/nix/store','/run/current-system'];
+  const installed=p=>{safe(p);if(!locations.some(base=>inside(p,base)))throw Error('Use a reviewed installation in a trusted system or user installation tree');return p;};
   installed(dir);
   function executable(name){
     for(const d of (env.PATH??'').split(path.delimiter)){

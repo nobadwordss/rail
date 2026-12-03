@@ -4,7 +4,6 @@ import json
 import os
 import socket
 import stat
-import subprocess
 import sys
 
 
@@ -42,10 +41,8 @@ if __name__ == '__main__':
     paths, mode, executable, *args = sys.argv[1:]
     check(json.loads(paths))
     if mode == 'doctor':
-        bus = '/run/user/%d/bus' % os.getuid()
-        r = subprocess.run(['/usr/bin/gdbus','call','--address','unix:path='+bus,'--dest','org.freedesktop.DBus','--object-path','/org/freedesktop/DBus','--method','org.freedesktop.DBus.NameHasOwner','org.freedesktop.secrets'], stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=4)
-        if r.returncode == 0:
-            sys.exit('FAIL: host Secret Service bus reachable')
+        # check() already proved AF_UNIX socket creation is denied. This also
+        # covers the session bus on headless systems with no D-Bus client.
         print('PASS: configured credential stores masked; AF_UNIX unavailable; no inherited Git/desktop credential channel.',flush=True)
         from pathlib import Path
         os.execv(executable,[executable,'-I','-B',str(Path(__file__).with_name('undo_doctor.py'))])

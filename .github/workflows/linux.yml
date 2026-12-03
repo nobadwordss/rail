@@ -1,0 +1,32 @@
+name: Linux portability
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        image: ["node:22-bookworm-slim", "node:22-alpine"]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install twice and test on the native CPU
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          tar -cf - install.sh src test | docker run --rm -i "$IMAGE" sh -ec '
+            if command -v apk >/dev/null; then
+              apk add --no-cache bash coreutils diffutils util-linux python3 git
+            else
+              apt-get update -qq
+              apt-get install -y -qq python3 git
+            fi
+            mkdir /work && cd /work && tar xf -
+            ./install.sh
+            ./install.sh
+            npm install --prefix "$HOME/.local" --global @anthropic-ai/sandbox-runtime@0.0.83
+            node --test test/*.test.mjs
+            python3 -I -B test/test_pty.py
+          '
