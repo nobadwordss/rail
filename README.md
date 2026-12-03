@@ -1,0 +1,64 @@
+# srt-auto
+
+srt-auto는 Anthropic Sandbox Runtime(SRT)에 규칙 기반 네트워크 정책과 선택형 AI 자동 심사를 더하는 프로젝트다. 현재 자동 심사 연동을 제공하는 앱은 FreeHand TUI다. Bash에서 `srt pi`, `srt codex` 등 다른 명령은 기본 SRT로 전달된다.
+
+## 설치와 실행
+
+검증 환경은 Fedora x86-64, Bash, Node 22.12 이상(`/usr/bin/node`), SRT 0.0.83, Python 콘솔 스크립트로 설치한 FreeHand 0.1.1이다. SRT의 Linux 의존성과 Git, gdbus가 필요하다. 일반 FreeHand에서 먼저 로그인한다. 설치된 `srt`와 `freehand`는 PATH의 신뢰 위치(`~/.local`, `/usr`, `/opt` 아래)에서 찾는다.
+
+이 저장소의 루트에서 실행한다.
+
+```bash
+./install.sh
+source ~/.bashrc.d/freehand-srt.bash
+```
+
+작업할 Git 저장소 루트에서 실행한다.
+
+```bash
+srt freehand doctor
+srt freehand
+```
+
+Fedora 기본 Bash처럼 `~/.bashrc.d/*`를 읽는 셸은 다음 탭부터 자동 적용된다. `srt freehand`는 리뷰어로 `gpt-6.2-sol`을 사용한다. 다른 모델은 `srt freehand --review MODEL`, 규칙만 쓰려면 `freehand-srt`로 실행한다. 다른 프로그램과 SRT 옵션은 원래 실행 파일로 전달한다.
+
+## 대화 재개와 실행 취소
+
+`/resume`에서 같은 프로젝트의 대화를 고르면 대화 기록이 열리고, 이전 샌드박스의 임시 허용·거절 목록과 리뷰 권한은 만료된다. 호스트는 현재 실행의 키로 인증된 세션 ID와 전환 종료 코드를 함께 확인하고, 기존 프록시와 자식 프로세스를 정리한 뒤 새 샌드박스에서 FreeHand를 재개한다. 다른 프로젝트의 대화는 그 프로젝트에서 시작한다. 세션 ID를 알고 있으면 `srt freehand --resume SESSION_ID`도 가능하다.
+
+`/undo`의 체크포인트용 Git은 호스트 Git 설정을 열지 않고 작동한다. `doctor`는 최종 샌드박스 안에서 인증 저장소 차단과 임시 파일의 체크포인트·복원을 검사한다.
+
+## 네트워크 권한
+
+- 터미널의 브래킷 붙여넣기로 들어온 URL은 정확한 호스트와 포트를 현재 실행 동안 허용한다. **전송 전에 링크를 지워도 허용은 유지된다.** 허용한 호스트에서는 읽기와 게시가 모두 가능하다. 다른 포트와 하위 도메인은 별도 목적지다.
+- 리뷰 모드에서 `fh-read https://host/path`, `curl https://host/path`, `curl -fsS https://host/path` 단독 호출은 익명 HTTPS 조회로 실행한다. 미등록 공개 호스트의 경우 최근 직접 입력한 사용자 메시지와 정확한 명령, 호스트·포트를 OpenAI Responses에 보내며 계정 사용량이 발생한다. 리뷰어에는 도구가 없고 요청은 `store:false`다. 사용자가 직접 입력한 내용에는 민감한 정보가 포함될 수 있다. 인증은 FreeHand 로그인 또는 호스트의 `FH_REVIEW_API_KEY`를 사용한다.
+- 자동 허용은 해당 조회 한 건에만 적용한다. 리디렉션, 쿼리, 업로드, 사용자 지정 헤더는 이 조회 경로에서 지원하지 않는다. 패키지 설치·복합 셸·직접 입력한 `!` 명령은 일반 SRT 정책을 따른다. 사설·로컬 목적지와 IP 리터럴에는 자동 권한을 주지 않는다.
+- 리뷰어 장애나 불확실한 판단은 사람에게 넘긴다. 일반 미등록 목적지는 서로 다른 목적지가 연속 세 번 거절될 때 알린다. 호스트 터미널에서 `freehand-srt pending RUN`, `freehand-srt allow RUN host:443`, `freehand-srt deny RUN host:443`를 사용한다. RUN은 시작할 때 출력되는 실행 ID다. `freehand-srt stats RUN`은 심사 횟수·승인율·알림 횟수를 보여준다.
+- 규칙상 모델·인증 호스트는 심사를 생략한다. FreeHand와 그 자식 도구는 프로젝트와 FreeHand 상태 저장소를 공유한다. 허용된 네트워크를 통한 정보 전송까지 막아 주는 구성은 아니다. 인증 저장소 마스킹의 실제 범위는 [파일 정책](src/config.mjs)에서 확인할 수 있다.
+
+## 무엇이 어디에 있는가
+
+| 위치 | 역할 |
+|---|---|
+| `src/` | 호스트 실행기, 샌드박스 안의 FreeHand 연동 코드, Bash 진입점, 기본 정책과 모델 안내문 |
+| `test/` | 네트워크 정책, 터미널, 대화 전환, 체크포인트 회귀 검사 |
+| `~/.local/lib/freehand-srt/` | 설치된 릴리스와 현재 릴리스를 선택하는 `current` 링크 |
+| `~/.local/bin/freehand-srt`, `~/.bashrc.d/freehand-srt.bash` | 현재 릴리스의 진입점을 가리키는 링크 |
+| `~/.freehand/` | 기존 대화, 인증, 체크포인트 |
+| `$XDG_RUNTIME_DIR/freehand-srt/run-*/` | 실행 중에만 쓰는 승인 소켓, 최근 거절 사유, 감사 기록 |
+
+업데이트도 `./install.sh` 한 번이다. 내용이 같으면 설치본을 재사용하고 버전이 달라지면 `current`를 원자적으로 전환한다. 실행 중인 대화는 시작 당시 버전을 계속 사용한다. 기존 사용자 파일과 관리 대상이 충돌하면 설치를 중단한다.
+
+`~/.srt-settings.json`이 있으면 그 정책을 검증해서 적용하고, 없으면 [동봉한 기본 정책](src/default-settings.json)을 사용한다. 선택적으로 `~/.config/freehand-srt/trusted.json`에 정확한 목적지 목록(예: `["docs.example.org:443"]`)을 지정할 수 있다. [FreeHand용 네트워크 안내](src/agent-guide.md)는 새 대화의 첫 컨텍스트에 포함된다.
+
+## 검증
+
+저장소 루트에서 실행한다.
+
+```bash
+node --test test/*.test.mjs
+python3 -I -B test/test_pty.py
+"$(dirname "$(readlink -f "$(type -P freehand)")")/python" -I -B test/test_undo.py
+```
+
+설치 후 실제 동작은 Git 저장소에서 `srt freehand doctor`로 검사한다. 대화 전환은 TUI에서 `/resume`으로 이전 대화를 선택하고 기록과 입력창이 다시 표시되는지 확인한다.

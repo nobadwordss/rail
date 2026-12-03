@@ -1,0 +1,11 @@
+{
+  "filesystem": {
+    "denyRead": ["~/.ssh", "~/.gnupg"],
+    "allowWrite": [".", "~/.freehand"],
+    "denyWrite": ["./.git", "./.agents", "./.codex", "./.aws", "~/.srt-settings.json"]
+  },
+  "network": {
+    "allowedDomains": ["api.openai.com", "auth.openai.com"],
+    "deniedDomains": []
+  }
+}
