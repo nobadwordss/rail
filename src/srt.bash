@@ -2,10 +2,7 @@
 srt() {
     if [[ ${1-} == freehand ]]; then
         shift
-        case ${1-} in
-            ''|--resume) "$HOME/.local/bin/freehand-srt" --review gpt-6.2-sol "$@" ;;
-            *) "$HOME/.local/bin/freehand-srt" "$@" ;;
-        esac
+        "$HOME/.local/bin/freehand-srt" "$@"
     elif [[ ${1-} == pi ]]; then
         "$HOME/.local/bin/freehand-srt" "$@"
     else

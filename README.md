@@ -1,3 +1,18 @@
+# 현재 FreeHand 실행 방식
+
+`srt freehand`는 설치된 순정 FreeHand 콘솔 실행 파일을 SRT 안에서 직접 실행한다. 오토리뷰는 보류했다. 터미널 입력 가공, 안내문 삽입, FreeHand 내부 함수 교체, 버전별 어댑터를 사용하지 않는다. `--resume` 등 인자는 순정 앱에 전달한다.
+
+- `srt freehand doctor`: 인증 저장소와 Unix 소켓 차단 확인. 로컬 `/undo` 보정은 적용하지 않는다.
+- 기존 `~/.srt-settings.json` 및 추가 인증 저장소 차단을 유지한다. 허용 목록 밖 네트워크는 거절한다.
+- 새 탭에서 `srt freehand`를 실행한다. 이미 실행 중인 프로세스는 재시작해야 바뀐다.
+- Pi는 기존 별도 연동을 유지한다. FreeHand 오토리뷰 재개에는 공식 연동 기능 또는 별도로 합의한 어댑터가 필요하다.
+
+구현: `launch.mjs`는 실행 대상을 나누고, `sandbox.mjs`는 순정 FreeHand의 격리만 담당한다. 기존 Pi·심사 구현은 `integrated.mjs`에 보존되어 있다.
+
+## 이전 연동 설계 기록
+
+**아래는 보류한 FreeHand 어댑터와 기존 Pi 구현의 기록이다. 현재 FreeHand 실행 기능 안내가 아니다.**
+
 # srt-auto
 
 srt-auto는 Anthropic Sandbox Runtime(SRT)에 규칙 기반 네트워크 정책과 선택형 AI 자동 심사를 더하는 프로젝트다. Bash에서 `srt freehand`와 `srt pi`는 같은 네트워크 정책과 리뷰어를 사용한다. `srt codex` 등 다른 명령은 기본 SRT로 전달된다.

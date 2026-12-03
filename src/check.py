@@ -40,7 +40,9 @@ def check(paths):
 if __name__ == '__main__':
     paths, mode, executable, *args = sys.argv[1:]
     check(json.loads(paths))
-    if mode == 'doctor':
+    if mode == 'stock-doctor':
+        print('PASS: configured credential stores masked; AF_UNIX unavailable; no inherited Git/desktop credential channel.',flush=True)
+    elif mode == 'doctor':
         # check() already proved AF_UNIX socket creation is denied. This also
         # covers the session bus on headless systems with no D-Bus client.
         print('PASS: configured credential stores masked; AF_UNIX unavailable; no inherited Git/desktop credential channel.',flush=True)
