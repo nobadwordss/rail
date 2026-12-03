@@ -6,13 +6,38 @@ import re
 from pathlib import Path
 
 
+def mount_points(lines):
+    """Field 5 of Linux mountinfo is an absolute byte path with octal escapes."""
+    for line in lines:
+        fields = line.split(b' ', 5)
+        if len(fields) == 6:
+            raw = re.sub(rb'\\(040|011|012|134)', lambda m: bytes([int(m[1], 8)]), fields[4])
+            yield Path(os.fsdecode(raw))
+
+
 def masked_names(cwd):
+    """Find null-device masks without recursively walking repositories or following links."""
+    root = cwd.resolve()
     null_device = os.stat('/dev/null').st_rdev
-    for entry in cwd.iterdir():
-        if re.fullmatch(r'\.[A-Za-z0-9_.-]+', entry.name):
+    # Keep support for original top-level opaque dotfiles, including non-mount device nodes.
+    candidates = {p for p in root.iterdir() if p.name.startswith('.')}
+    with open('/proc/self/mountinfo', 'rb') as mounts:
+        candidates.update(p for p in mount_points(mounts) if p != root and p.is_relative_to(root))
+    for entry in sorted(candidates):
+        relative = entry.relative_to(root)
+        if '.git' in relative.parts:
+            continue
+        try:
             info = entry.lstat()
-            if stat.S_ISCHR(info.st_mode) and info.st_rdev == null_device:
-                yield entry.name
+        except FileNotFoundError:
+            continue
+        if stat.S_ISCHR(info.st_mode) and info.st_rdev == null_device:
+            yield str(relative)
+
+
+def overlaps_mask(name, masks):
+    path = Path(name)
+    return any(path.is_relative_to(mask) or mask.is_relative_to(path) for mask in masks)
 
 
 class SnapshotProcesses:
@@ -27,16 +52,21 @@ class SnapshotProcesses:
         args = list(argv[1:])
         opts['env'] = env
         if args[-2:] == ['add', '-A']:
-            masks = list(masked_names(Path(opts['cwd'])))
+            work = Path(opts['cwd'])
+            # Git stages embedded checkouts as a single gitlink; check-ignore must
+            # not be asked to descend inside them.
+            masks = [name for name in masked_names(work) if not any(
+                os.path.lexists(work / parent / '.git')
+                for parent in Path(name).parents if parent != Path('.'))]
             if masks:
                 # Use the snapshot repository's index and ignore rules. Git treats
                 # even a negative pathspec naming an already-ignored file as an error.
                 result = subprocess.run(
                     [*git, *args[:-2], 'check-ignore', '--stdin', '-z'],
-                    input='\0'.join(masks) + '\0', **opts)
+                    input='\0'.join('./' + name for name in masks) + '\0', **opts)
                 if result.returncode not in (0, 1):
                     return result
-                ignored = set(result.stdout.split('\0'))
+                ignored = {name.removeprefix('./') for name in result.stdout.split('\0')}
                 exclusions = [':(top,exclude,literal)' + name for name in masks if name not in ignored]
                 if exclusions:
                     args.extend(['--', '.', *exclusions])
@@ -55,7 +85,10 @@ def install():
         # link contains only a commit ID, not the nested checkout or its history.
         if changes is None:
             changes = self.changes_since(commit)
+        masks = tuple(Path(name) for name in masked_names(self.workdir))
         for _, name in changes:
+            if overlaps_mask(name, masks):
+                raise snapshots.SnapshotError(f'Restore would touch a sandbox mask at {name}. Nothing restored.')
             target = self.workdir / name
             for parent in (target, *target.parents):
                 if parent == self.workdir:
