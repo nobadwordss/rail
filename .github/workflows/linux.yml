@@ -1,5 +1,10 @@
 name: Linux portability
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 5 * * 1'
 permissions:
   contents: read
 jobs:
@@ -43,5 +48,22 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install 'freehand-ai==0.1.1'
+      - name: Compare unmodified FreeHand to the reviewed undo profile
+        run: python -I -B test/native_undo.py --mount-device
+      - name: Check the same contracts after applying the declared fixes
+        run: python -I -B test/native_undo.py --mount-device --adapted
+      - run: python -I -B test/test_freehand_compat.py -v
       - run: python -I -B test/test_image_input.py -v
       - run: python -I -B test/test_undo.py -v
+
+  upstream-observation:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install freehand-ai
+      - name: Report latest published release without enabling any adapters
+        run: python -I -B test/native_undo.py --mount-device

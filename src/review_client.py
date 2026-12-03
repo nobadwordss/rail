@@ -68,7 +68,8 @@ def install(ui, Agent):
         signature = hmac.new(key, message, hashlib.sha256).hexdigest()
         os.write(wire, f'FH-RESUME {session_id} {signature}\n'.encode('ascii'))
 
-    if os.environ.get('FH_REVIEW') != '1':
+    reads = os.environ.get('FH_REVIEW') == '1'
+    if not reads and not os.environ.get('FH_PUSH_GRAPH'):
         return request_resume
     state={'msg':'','epoch':0,'seq':0};lock=threading.Lock();original=ui.Interactive.handle;tool=Agent.tool_bash
     reply=Path(os.environ['FH_SRT_STATUS']).with_name('review-reply')
@@ -142,7 +143,8 @@ def install(ui, Agent):
             except (OSError, ValueError, http.client.HTTPException):
                 return 'Reviewed lookup failed; no retry.'
             finally:emit('end',call=seq)
-    ui.Interactive.handle=handle;Agent.tool_bash=bash
+    if reads:
+        ui.Interactive.handle=handle;Agent.tool_bash=bash
     if os.environ.get('FH_PUSH_GRAPH'):
         from push_intent import install as install_push
         install_push(ui, publish)

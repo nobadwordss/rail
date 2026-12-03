@@ -6,7 +6,9 @@ import net from 'node:net';
 import {randomBytes} from 'node:crypto';
 import {Reviews,provider,tokenSource} from './review.mjs';
 import {readControlFrames, resumeSelection} from './session-channel.mjs';
-import {spawn} from 'node:child_process';
+import {spawn,execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {freehandPlan,freehandTarget} from './freehand-plan.mjs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createInterface} from 'node:readline';
 import {once} from 'node:events';
@@ -58,7 +60,6 @@ async function launch(args,hostEnv){
     model=args[1];if(typeof model!=='string'|| !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(model))throw Error('Expected --review MODEL [--resume SESSION]');
     args=args.slice(2);
   }
-  const token=model?tokenSource(home,hostEnv.FH_REVIEW_API_KEY):null;
   let piArgs = [];
   if (piMode) {
     piArgs = args;
@@ -67,10 +68,11 @@ async function launch(args,hostEnv){
     if (args.length && !picker && !selected) throw Error('Usage: srt pi [--review MODEL] [--continue | --resume | --session UUID]');
     args = [];
   }
+  const requestedModel=model;
   const doctor=args.length===1&&args[0]==='doctor';
   if(!doctor && args.length && !(args.length===2&&args[0]==='--resume'&&/^\d{8}-\d{6}-[a-f0-9]+$/.test(args[1])))throw Error('Usage: launch.mjs [--resume SESSION | doctor]');
   if(!doctor&&(!process.stdin.isTTY||!process.stdout.isTTY))throw Error('An interactive terminal is required');
-  const {cwd,pkg,interpreter,pi,safe:outside}=layout({cwd:process.cwd(),home,dir,env:hostEnv,agent:piMode?'pi':'freehand'});
+  const {cwd,pkg,interpreter,entry,pi,safe:outside}=layout({cwd:process.cwd(),home,dir,env:hostEnv,agent:piMode?'pi':'freehand'});
   if(cwd.startsWith(root+'/'))throw Error('The runtime directory cannot be a workspace');
   outside(root);outside(hub); outside(path.join(home,'.config/freehand-srt'));outside(path.join(home,'.srt-settings.json'));
   if(args[0]==='--resume' && read(path.join(home,'.freehand/sessions',args[1],'session.json')).cwd!==cwd)throw Error('Resume only in the original repository');
@@ -104,16 +106,6 @@ async function launch(args,hostEnv){
     // Keep the supervisor and all helper children free of ambient credentials or shell initializers.
     const safe=childEnv(hostEnv,home,status); for(const k of Object.keys(process.env))delete process.env[k]; Object.assign(process.env,safe);
     safe.SHELL=bash; safe.FH_SH=shell; safe.FH_GIT=systemTool('git');
-    if(!doctor)safe.FH_SESSION_CHANNEL='1';
-    if(!doctor&&!piMode)safe.FH_IMAGE_INPUT='1';
-    if(model){safe.FH_REVIEW='1';}
-    if(model&&!piMode&&!doctor){
-      // Read-only to the sandbox. Local graph queries must never execute using
-      // mutable project Git config, replace refs, grafts or hooks.
-      safe.FH_PUSH_GRAPH=path.join(run,'push-graph.git');
-      for(const sub of ['objects','refs'])fs.mkdirSync(path.join(safe.FH_PUSH_GRAPH,sub),{recursive:true});
-      fs.writeFileSync(path.join(safe.FH_PUSH_GRAPH,'HEAD'),'ref: refs/heads/unborn\n');
-    }
     process.env.PATH=systemPath;
     const mod=await import(pathToFileURL(path.join(pkg,'dist/index.js'))); manager=mod.SandboxManager;
     if(manager.askCallbackDenyReason!==true)throw Error('Reasoned denial unavailable');
@@ -125,36 +117,75 @@ async function launch(args,hostEnv){
     const policy=new Policy({trusted,audit,report,
       notice:()=>{notices++; console.error(`Pending network approval: freehand-srt pending ${id}`); if(!notify)return;const n=spawn(notify,['FreeHand 네트워크 승인',`다른 터미널: pending ${id}`],{env:notifyEnv,stdio:'ignore',timeout:2500});n.on('error',()=>{});}
     });
-    server=adminServer(policy,()=>({...reviews?.summary(),totalHumanNotices:notices}));server.listen(path.join(run,'admin.sock'));await once(server,'listening');
     const piTarget = piMode ? preparePi({home, cwd, dir, run, pi, cfg, safe, args:piArgs, agentDir, apiKey:Boolean(hostEnv.FH_REVIEW_API_KEY)}) : null;
-    await manager.initialize(mod.SandboxRuntimeConfigSchema.parse(cfg),policy.ask);
+    // No session-attributed grant during discovery, or at any point in basic mode.
+    let channel=piMode;
+    await manager.initialize(mod.SandboxRuntimeConfigSchema.parse(cfg),async dest=>{
+      if(channel)return policy.ask(dest);
+      const reason='Base SRT mode: additional network grants are disabled.';
+      report(endpoint(dest.host,dest.port)?.key ?? 'blocked',reason);return {allow:false,reason};
+    });
+    let plan;
+    if(!piMode){
+      const probe=[interpreter,'-I','-B',path.join(dir,'freehand_compat.py')].map(quote).join(' ');
+      const wrappedProbe=await manager.wrapWithSandbox(probe,bash);
+      if(stopping||manager.getLinuxGlobPatternWarnings().length)throw Error('Interrupted or unsupported mask');
+      let version;
+      try{const {stdout}=await promisify(execFile)(shell,['-c',wrappedProbe],{env:safe,timeout:8000,maxBuffer:8192});version=stdout.trim();}
+      catch{throw Error('Cannot inspect FreeHand metadata inside SRT. No session started.');}
+      manager.cleanupAfterCommand();
+      if(stopping)throw Error('Interrupted during compatibility check');
+      plan=freehandPlan(version,Boolean(model));
+      channel=!doctor && plan.channel;
+      safe.FH_FREEHAND_VERSION=version;
+      if(!plan.review)model=undefined;
+      console.error(`FreeHand ${version}: ${channel?'reviewed session':doctor?'doctor':'base SRT (no session grants)'}; clipboard=${!doctor&&plan.clipboard}, review=${!doctor&&plan.review}, push=${!doctor&&plan.push}, undo adapters=${plan.undo.join(',')||'none'}`);
+      if(!plan.channel&&!plan.undo.length)console.error('Using stock FreeHand; native /undo is unverified. Avoid using it on nested checkouts.');
+    }
+    if(channel)safe.FH_SESSION_CHANNEL='1';
+    if(!doctor&&plan?.clipboard)safe.FH_IMAGE_INPUT='1';
+    if(model)safe.FH_REVIEW='1';
+    if(!doctor&&plan?.push){
+      // Read-only to the sandbox. Local graph queries must never execute using
+      // mutable project Git config, replace refs, grafts or hooks.
+      safe.FH_PUSH_GRAPH=path.join(run,'push-graph.git');
+      for(const sub of ['objects','refs'])fs.mkdirSync(path.join(safe.FH_PUSH_GRAPH,sub),{recursive:true});
+      fs.writeFileSync(path.join(safe.FH_PUSH_GRAPH,'HEAD'),'ref: refs/heads/unborn\n');
+    }
+    const token=model?tokenSource(home,hostEnv.FH_REVIEW_API_KEY):null;
+    if(channel){
+      server=adminServer(policy,()=>({...reviews?.summary(),totalHumanNotices:notices}));server.listen(path.join(run,'admin.sock'));await once(server,'listening');
+    }
     // Private DNS answers are denied AFTER ask() returns. Record only normalized destinations,
     // never arbitrary event text, URLs, command attribution, or request payloads.
     unsubscribe=manager.getSandboxViolationStore().subscribe(events=>{
       const m=/^deny network-outbound ([a-z0-9.-]+):(\d+) \(resolved to [^()]+\)$/i.exec(events.at(-1)?.line??'');
       if(m){const e=endpoint(m[1],Number(m[2]));if(e){report(e.key,'Resolved address blocked. Private and local services are not allowed.');audit(e.host,'rule','deny');}}
     });
-    const key=doctor?null:randomBytes(32);
-    if(model){
+    const key=channel?randomBytes(32):null;
+    if(model||plan?.push){
       const {matchesDomainPatternWithPort:match}=await import(pathToFileURL(path.join(pkg,'dist/sandbox/domain-pattern.js')));
       const forbidden=host=>cfg.network.deniedDomains.some(p=>match(host,443,p));
-      if(forbidden('api.openai.com'))throw Error('Base policy denies the review service');
+      if(model && forbidden('api.openai.com'))throw Error('Base policy denies the review service');
       const {createResolvedAddressGuard}=await import(pathToFileURL(path.join(pkg,'dist/sandbox/resolved-address-guard.js')));
       const lookup=createResolvedAddressGuard(cfg.network).lookupFor(443);
       const publicAddress=host=>new Promise(resolve=>{const t=setTimeout(()=>resolve(false),1800);lookup(host,{all:true},(err,ips)=>{clearTimeout(t);resolve(!err&&ips?.length>0);});});
-      reviews=new Reviews({key,policy,manager,forbidden,publicAddress,publishEnabled:!piMode,modelCall:provider(model,token),reply:value=>{
+      reviews=new Reviews({key,policy,manager,forbidden,publicAddress,publishEnabled:Boolean(plan?.push),modelCall:model?provider(model,token):null,reply:value=>{
         const f=path.join(run,'review-reply');fs.writeFileSync(f+'.new',JSON.stringify(value));fs.renameSync(f+'.new',f);
       }});
     }
     const checks=protectedPaths.map(p=>[p,fs.statSync(p).isDirectory()?'dir':'file']);
     const python = piMode ? systemTool('python3') : interpreter;
-    const target = piTarget ?? [interpreter,'-I','-B',path.join(dir,'single_session.py'),...args];
+    const target = piTarget ?? freehandTarget(plan,{interpreter,entry,dir},args);
     const cmd=[python,'-I','-B',path.join(dir,'check.py'),JSON.stringify(checks),
                piMode?'pi':doctor?'doctor':'run',...target].map(quote).join(' ');
     const wrapped=await manager.wrapWithSandbox(cmd,bash);
     if(stopping || manager.getLinuxGlobPatternWarnings().length)throw Error('Interrupted or unsupported mask; refusing to start');
     if(doctor){
       child=spawn(shell,['-c',wrapped],{env:safe,stdio:['ignore','inherit','inherit']});
+    }else if(!channel){
+      // Keep terminal escape filtering, but no grant detector, control fd, key or admin socket.
+      child=spawn(systemTool('python3'),['-I','-B',path.join(dir,'pty_bridge.py'),wrapped,'--basic'],{env:safe,stdio:'inherit'});
     }else{
       console.error(`${piMode?'Pi':'FreeHand'} network session: ${id}. Host terminal: node ${dir}/launch.mjs pending ${id}`);
       child=spawn(systemTool('python3'),['-I','-B',path.join(dir,'pty_bridge.py'),wrapped],{env:safe,stdio:['inherit','inherit','inherit','pipe','pipe','pipe','pipe']});
@@ -166,7 +197,7 @@ async function launch(args,hostEnv){
       if(piMode)live.stdio[5].end(Buffer.concat([key, Buffer.from(token())]));
       else {
         live.stdio[5].write(key);
-        images=clipboardChannel({key,read:clipboardReader(hostEnv),reply:data=>live.stdio[5].write(data)});
+        if(plan.clipboard)images=clipboardChannel({key,read:clipboardReader(hostEnv),reply:data=>live.stdio[5].write(data)});
       }
       readControlFrames(live.stdio[6], line => {
         const session = piMode ? piSwitch(line,key) : resumeSelection(line,key);
@@ -187,7 +218,7 @@ async function launch(args,hostEnv){
     }
     const [code]=await once(child,'close');
     if(code===75 && selected && !stopping && piMode) return ['pi','--review',model,...(selected==='new'?[]:['--session',selected])];
-    if(code===75 && selected && !stopping)return [...(model?['--review',model]:[]),'--resume',selected];
+    if(code===75 && selected && !stopping)return [...(requestedModel?['--review',requestedModel]:[]),'--resume',selected];
     process.exitCode=code??1;
   } finally {
     images?.close();

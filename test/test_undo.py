@@ -9,6 +9,7 @@ import unittest
 from freehand.snapshots import Snapshots, SnapshotError
 sys.path.insert(0,str((Path(__file__).resolve().parents[1] / 'src')))
 from snapshot_git import install, masked_names, mount_points
+FIXES = ['git-env', 'device-masks', 'nested-repos']
 
 class Undo(unittest.TestCase):
     def test_masked_global_config(self):
@@ -17,7 +18,7 @@ class Undo(unittest.TestCase):
             # An invalid real config breaks even `git init` if accidentally consumed.
             (root/'.gitconfig').write_text('[[[invalid global config\n'); session=root/'session';session.mkdir()
             work=root/'repo';work.mkdir(); (work/'note').write_text('before')
-            install();snap=Snapshots(session,work);before=snap.checkpoint('first'); self.assertTrue(before,snap.disabled)
+            install(FIXES);snap=Snapshots(session,work);before=snap.checkpoint('first'); self.assertTrue(before,snap.disabled)
             (work/'note').write_text('after');(work/'new').touch();snap.restore(before)
             self.assertEqual((work/'note').read_text(),'before');self.assertFalse((work/'new').exists());self.assertFalse((work/'.git').exists())
     def test_ignored_and_unignored_masks_with_embedded_repository(self):
@@ -35,7 +36,7 @@ class Undo(unittest.TestCase):
             with patch.dict(os.environ, HOME=tmp, FREEHAND_HOME=str(root / 'state'), GIT_CONFIG_GLOBAL='/dev/null'):
                 subprocess.run(git + ['init', '-q'], check=True)
                 subprocess.run(git + ['commit', '-qm', 'nested', '--allow-empty'], check=True)
-                install()
+                install(FIXES)
                 with patch('snapshot_git.masked_names', return_value=['.bashrc', '.profile']):
                     snap = Snapshots(session, work)
                     ref = snap.checkpoint('before')
@@ -76,7 +77,7 @@ class Undo(unittest.TestCase):
             for name in [*names, '.claude/note', 'other']:
                 (work / name).write_text('before')
             with patch.dict(os.environ, FREEHAND_HOME=str(root / 'state')), patch('snapshot_git.masked_names', return_value=names):
-                install(); snap = Snapshots(sess, work); ref = snap.checkpoint('before')
+                install(FIXES); snap = Snapshots(sess, work); ref = snap.checkpoint('before')
                 self.assertTrue(ref, snap.disabled)
                 tracked = snap._git('ls-files', '-z').split('\0')
                 self.assertIn('.claude/note', tracked)

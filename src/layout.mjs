@@ -36,5 +36,5 @@ export function layout({cwd,home,dir,env,agent="freehand"}) {
   // Keep the venv spelling (realpath(python) alone loses its site-packages).
   if(!interpreter)throw Error('FreeHand needs an installed Python console script with an absolute interpreter');
   installed(interpreter);installed(fs.realpathSync(interpreter));
-  return {cwd,pkg,interpreter,safe};
+  return {cwd,pkg,interpreter,entry,safe};
 }

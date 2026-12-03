@@ -3,11 +3,14 @@ import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from importlib.metadata import version
-if version('freehand-ai') != '0.1.1':sys.exit('Unsupported FreeHand version')
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+from freehand_compat import installed_profile
+profile = installed_profile()
+if not profile:
+    print('SKIP: native /undo is unverified; no FreeHand internals tested or patched.')
+    sys.exit(0)
 from snapshot_git import install
-install()
+install(profile['undo'])
 from freehand.snapshots import Snapshots
 with TemporaryDirectory(prefix='.fh-undo-check-',dir=Path.home()/'.freehand') as tmp:
     root=Path(tmp);os.environ['FREEHAND_HOME']=str(root/'state');(root/'session').mkdir();work=root/'repo';work.mkdir()

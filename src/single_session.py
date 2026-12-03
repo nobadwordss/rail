@@ -5,16 +5,21 @@ import json
 import re
 import sys
 from pathlib import Path
-from importlib.metadata import version
-from freehand import cli, ui
-
-if version('freehand-ai') != '0.1.1':
-    sys.exit('Review the TUI lifecycle before using this FreeHand version.')
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import snapshot_git
-snapshot_git.install()
-from image_input import local_selection
-local_selection(ui)
+from freehand_compat import installed_profile
+profile = installed_profile()  # recheck before importing or patching upstream
+if not profile:
+    sys.exit('No verified FreeHand adapters. Restart in base SRT mode.')
+from freehand import cli
+if profile['undo']:
+    from snapshot_git import install as install_undo
+    install_undo(profile['undo'])
+if 'session' not in profile['features']:
+    sys.exit(cli.main())  # undo-only profile, no control channel
+from freehand import ui
+if 'clipboard' in profile['features']:
+    from image_input import local_selection
+    local_selection(ui)
 import review_client
 request_resume = review_client.install(ui, ui.Agent)
 # FreeHand reads project instructions when composing the first turn. Supply

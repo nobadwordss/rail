@@ -41,7 +41,9 @@ class RelayTests(unittest.TestCase):
         self.relay(True)
     def test_image_key_real_relay(self):
         self.relay(True, images=True)
-    def relay(self, review, images=False):
+    def test_basic_mode_filters_display_without_grant_channels(self):
+        self.relay(False, basic=True)
+    def relay(self, review, images=False, basic=False):
         # PTY pair simulates Ptyxis. Another PTY inside the real relay runs a fake TUI.
         # No network, privilege changes, or host sandbox required.
         import shlex
@@ -60,8 +62,8 @@ class RelayTests(unittest.TestCase):
             else:os.environ.pop('FH_IMAGE_INPUT',None)
             if review:
                 os.environ['FH_SESSION_CHANNEL']='1';os.dup2(kr,5);os.dup2(ww,6)
-            os.closerange(7 if review else 5,os.sysconf('SC_OPEN_MAX'))
-            os.execv('/usr/bin/python3',['python3','-I','-B',str(SRC/'pty_bridge.py'), shlex.join(['/usr/bin/python3','-I','-B','-c',program])])
+            os.closerange(3 if basic else 7 if review else 5,os.sysconf('SC_OPEN_MAX'))
+            os.execv('/usr/bin/python3',['python3','-I','-B',str(SRC/'pty_bridge.py'), shlex.join(['/usr/bin/python3','-I','-B','-c',program]), *(['--basic'] if basic else [])])
         os.close(slave);os.close(ew);os.close(ar)
         if review:os.close(kr);os.close(ww)
         def read_until(fd,mark):
@@ -74,6 +76,9 @@ class RelayTests(unittest.TestCase):
             output=read_until(master,b'READY');os.write(master,b'https://typed.example ')
             if review:
                 self.assertNotIn(b'SIGNED_CHANNEL_TEST',output);self.assertEqual(read_until(wr,b'\n'),b'SIGNED_CHANNEL_TEST\n')
+            if basic:
+                self.assertEqual(os.read(er,1),b'')  # no event pipe; no ACK or review key
+                os.write(master,START+b'https://github.com/x/y'+END+b'\x16FINISH');read_until(master,b'DONE');return
             self.assertFalse(select.select([er],[],[],0.1)[0]);os.write(master,START+b'https://github.com/x/y'+END)
             self.assertEqual(json.loads(read_until(er,b'\n')),[['github.com',443]])
             os.write(aw,b'+')

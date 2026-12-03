@@ -41,17 +41,21 @@ def overlaps_mask(name, masks):
 
 
 class SnapshotProcesses:
+    def __init__(self, fixes):
+        self.fixes = fixes
+
     def __getattr__(self, name):
         return getattr(subprocess, name)
 
     def run(self, argv, **opts):
         if argv[0] != 'git':
             raise RuntimeError('unrecognized snapshot subprocess')
-        env = dict(opts['env'], GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1', GIT_TERMINAL_PROMPT='0')
-        git = [os.environ.get('FH_GIT', 'git'), '-c', 'core.hooksPath=/dev/null']
+        git = [argv[0]]
+        if 'git-env' in self.fixes:
+            opts['env'] = dict(opts['env'], GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1', GIT_TERMINAL_PROMPT='0')
+            git = [os.environ.get('FH_GIT', 'git'), '-c', 'core.hooksPath=/dev/null']
         args = list(argv[1:])
-        opts['env'] = env
-        if args[-2:] == ['add', '-A']:
+        if 'device-masks' in self.fixes and args[-2:] == ['add', '-A']:
             work = Path(opts['cwd'])
             # Git stages embedded checkouts as a single gitlink; check-ignore must
             # not be asked to descend inside them.
@@ -73,11 +77,23 @@ class SnapshotProcesses:
         return subprocess.run([*git, *args], **opts)
 
 
-def install():
+def install(fixes):
+    fixes = frozenset(fixes)
+    if not fixes:
+        return  # native release: do not even import the private snapshot module
+    if fixes - {'git-env', 'device-masks', 'nested-repos'}:
+        raise ValueError('Unknown snapshot adapter')
     from freehand import snapshots
-    if isinstance(snapshots.subprocess, SnapshotProcesses):
+    previous = getattr(snapshots, '_srt_fixes', None)
+    if previous is not None:
+        if previous != fixes:
+            raise RuntimeError('Snapshot profile changed in a running session')
         return
-    snapshots.subprocess = SnapshotProcesses()
+    snapshots._srt_fixes = fixes
+    if fixes & {'git-env', 'device-masks'}:
+        snapshots.subprocess = SnapshotProcesses(fixes)
+    if not fixes & {'device-masks', 'nested-repos'}:
+        return
     original_restore = snapshots.Snapshots._restore
 
     def restore(self, commit, changes=None):
@@ -85,10 +101,12 @@ def install():
         # link contains only a commit ID, not the nested checkout or its history.
         if changes is None:
             changes = self.changes_since(commit)
-        masks = tuple(Path(name) for name in masked_names(self.workdir))
+        masks = tuple(Path(name) for name in masked_names(self.workdir)) if 'device-masks' in fixes else ()
         for _, name in changes:
             if overlaps_mask(name, masks):
                 raise snapshots.SnapshotError(f'Restore would touch a sandbox mask at {name}. Nothing restored.')
+            if 'nested-repos' not in fixes:
+                continue
             target = self.workdir / name
             for parent in (target, *target.parents):
                 if parent == self.workdir:

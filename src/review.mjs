@@ -72,6 +72,7 @@ export class Reviews {
       return;
     }
     if(op!=='read')return;
+    if(!this.modelCall){this.reply({seq,decision:'deny',reason:'Public lookup review disabled.'});return;}
     const e=candidate(command);const answer=(decision)=>{if(!this.closed&&this.seq===seq)this.reply({seq,decision,reason:reasons[decision]??''});};
     if(!e||this.forbidden(e.host)){answer('deny');return;}
     const p=this.policy;if(p.refused.has(e.key)){answer('deny');return;}if(p.allowed.has(e.key)||['api.openai.com:443','auth.openai.com:443'].includes(e.key)){answer('rule');return;}

@@ -1,0 +1,6 @@
+{
+  "0.1.1": {
+    "features": ["session", "clipboard", "review", "push"],
+    "undo": ["git-env", "device-masks", "nested-repos"]
+  }
+}

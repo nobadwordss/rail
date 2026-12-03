@@ -4,7 +4,7 @@ srt-auto는 Anthropic Sandbox Runtime(SRT)에 규칙 기반 네트워크 정책�
 
 ## 설치와 실행
 
-일반 사용자 Linux 계정에서 실행한다. Bash, Node 22.12 이상, Python 3, Git, SRT 0.0.83, Python 콘솔 스크립트로 설치한 FreeHand 0.1.1이 필요하다. 설치에는 GNU coreutils·diffutils와 util-linux의 flock을 사용한다. 호스트에 SRT용 bubblewrap, socat, ripgrep과 사용자 네임스페이스·seccomp 지원이 필요하다. 먼저 일반 FreeHand에서 로그인한다. Node 경로는 설치할 때 확정하며, 데스크톱 알림 도구는 선택 사항이다.
+일반 사용자 Linux 계정에서 실행한다. Bash, Node 22.12 이상, Python 3, Git, SRT 0.0.83, Python 콘솔 스크립트로 설치한 FreeHand가 필요하다. 현재 추가 연동을 검증한 버전은 0.1.1이다. 설치에는 GNU coreutils·diffutils와 util-linux의 flock을 사용한다. 호스트에 SRT용 bubblewrap, socat, ripgrep과 사용자 네임스페이스·seccomp 지원이 필요하다. 먼저 일반 FreeHand에서 로그인한다. Node 경로는 설치할 때 확정하며, 데스크톱 알림 도구는 선택 사항이다.
 
 | 검증 환경 | 확인 범위 |
 |---|---|
@@ -29,6 +29,19 @@ srt freehand
 ```
 
 Bash 시작 설정이 `~/.bashrc.d/*`를 읽으면 새 탭부터 적용된다. 해당 구성이 없는 Bash에서는 `source "$HOME/.bashrc.d/freehand-srt.bash"`를 `~/.bashrc`에 한 번 추가한다. 다른 셸에서는 `~/.local/bin/freehand-srt --review MODEL`로 직접 실행할 수 있다. `srt freehand`는 리뷰어로 `gpt-6.2-sol`을 사용한다. 다른 모델은 `srt freehand --review MODEL`, 규칙만 쓰려면 `freehand-srt`로 실행한다. 다른 프로그램과 SRT 옵션은 원래 실행 파일로 전달한다.
+
+## FreeHand 업그레이드와 호환 범위
+
+같은 `srt freehand` 명령이 샌드박스 안에서 설치된 배포판 버전을 읽고, 호스트가 [버전별 기능표](src/freehand-compat.json)와 정확히 대조한다. FreeHand의 추가 설치본이나 자동 다운그레이드는 없다.
+
+| 설치 버전 | 시작 경로 | 권한과 동작 |
+|---|---|---|
+| 기능표에 없는 버전 | 같은 SRT 검사 후 **순정 CLI** | 파일 마스크·기본 모델/인증 호스트·터미널 출력 필터 유지. 호스트 키/제어 채널, URL 붙여넣기 허용, 추가 호스트 승인, 이미지 브리지, 조회 심사와 SRT 푸시를 열지 않는다. TUI 세션 전환·`/undo`도 원본 동작이며 안전성이 확인된 것으로 취급하지 않는다. 중요한 중첩 저장소에 순정 `/undo`를 사용하지 말 것. |
+| 검증된 버전 | 해당 버전의 어댑터만 적용 | 세션 생명주기가 검증된 경우에만 호스트 채널을 연결한다. 클립보드·조회·푸시는 각각 기능표와 실행 모드에 따른다. 시작 시 선택한 기능을 표시한다. |
+
+기능표의 `undo` 목록은 **추가할 임시 보정**이다. 빈 목록이면 스냅샷 모듈을 패치하지 않는다. 업스트림 `main` 머지만으로 목록을 지우지 않는다. 배포된 버전에서 먼저 순정 계약 테스트를 실행해 `git-env`(설정·훅 격리), `device-masks`(중첩 마스크 제외·복원 전 보호), `nested-repos`(하위 저장소 보존)가 각각 통과하는지 확인하고, 해결된 항목만 그 버전에서 제외한다. 구버전 프로필은 그대로 둔다. 새 버전의 조회·푸시 권한은 이 테스트만으로 자동 승격되지 않는다.
+
+CI는 일회용 작업 폴더에 실제 장치 마스크를 바인드한 뒤 **순정 → 프로필 적용** 순서로 같은 `/undo` 계약을 검사한다. 이미 해결된 보정이 알려진 프로필에 남아 있어도 실패한다. 주간/수동 CI는 PyPI 최신 배포본의 순정 결과를 보고만 한다. 로컬 비특권 검사는 `python -I -B test/native_undo.py`로 하되, 장치 마운트 케이스가 `SKIP`이면 통과로 간주하지 않는다. `doctor`는 미등록 버전에서 격리만 확인하고 `/undo` 검증을 건너뛰었다고 표시한다.
 
 ## GNOME Wayland에서 클립보드 이미지 붙여넣기
 

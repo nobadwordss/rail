@@ -82,14 +82,15 @@ def writeall(fd, data):
 def main():
     if not os.isatty(0) or not os.isatty(1):
         raise SystemExit('An interactive terminal is required')
+    basic = sys.argv[2:] == ['--basic']
     original = termios.tcgetattr(0)
     pid, master = pty.fork()
     if pid == 0:
-        if os.environ.get('FH_SESSION_CHANNEL') == '1':
+        if not basic and os.environ.get('FH_SESSION_CHANNEL') == '1':
             os.dup2(5, 0); os.dup2(6, 2)
         os.closerange(3, os.sysconf('SC_OPEN_MAX'))
         os.execl(os.environ.get('FH_SH', '/bin/sh'), 'sh', '-c', sys.argv[1])
-    if os.environ.get('FH_SESSION_CHANNEL') == '1':
+    if not basic and os.environ.get('FH_SESSION_CHANNEL') == '1':
         os.close(5); os.close(6)
     def resize(*_):
         size = fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8))
@@ -104,7 +105,7 @@ def main():
         resize()
         tty.setraw(0)
         while True:
-            ready, _, _ = select.select([0, master, 4], [], [])
+            ready, _, _ = select.select([0, master] if basic else [0, master, 4], [], [])
             if 4 in ready:  # unsolicited ACK or parent disappeared: never continue ungoverned
                 break
             if 0 in ready:
@@ -112,7 +113,7 @@ def main():
                 if not data:
                     break
                 keys = [] if os.environ.get('FH_IMAGE_INPUT') == '1' else None
-                grants = detector.feed(data, keys)
+                grants = [] if basic else detector.feed(data, keys)
                 if keys:
                     writeall(3, json.dumps({'imageKeys': min(4, sum(keys))}).encode() + b'\n')
                     if os.read(4, 1) != b'+':
