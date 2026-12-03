@@ -73,7 +73,13 @@ async function launch(args,hostEnv){
   if(cwd.startsWith(root+'/'))throw Error('The runtime directory cannot be a workspace');
   outside(root);outside(hub); outside(path.join(home,'.config/freehand-srt'));outside(path.join(home,'.srt-settings.json'));
   if(args[0]==='--resume' && read(path.join(home,'.freehand/sessions',args[1],'session.json')).cwd!==cwd)throw Error('Resume only in the original repository');
-  const protectedPaths=masks(home,root,piMode ? ['.freehand','.pi/agent/auth.json'] : []);
+  const profilePath = hostEnv.PI_CODING_AGENT_DIR || '~/.pi/agent';
+  const agentDir = path.resolve(profilePath.replace(/^~(?=\/|$)/,() => home));
+  if (piMode) {
+    outside(agentDir);
+    if (fs.existsSync(agentDir)) outside(fs.realpathSync(agentDir));
+  }
+  const protectedPaths=masks(home,root,piMode ? ['.freehand',path.relative(home,path.join(agentDir,'auth.json'))] : []);
   let base;
   try {
     base = read(path.join(home, '.srt-settings.json'));
@@ -111,7 +117,7 @@ async function launch(args,hostEnv){
       notice:()=>{notices++; console.error(`Pending network approval: freehand-srt pending ${id}`); if(!notify)return;const n=spawn(notify,['FreeHand 네트워크 승인',`다른 터미널: pending ${id}`],{env:notifyEnv,stdio:'ignore',timeout:2500});n.on('error',()=>{});}
     });
     server=adminServer(policy,()=>({...reviews?.summary(),totalHumanNotices:notices}));server.listen(path.join(run,'admin.sock'));await once(server,'listening');
-    const piTarget = piMode ? preparePi({home, cwd, dir, run, pi, cfg, safe, args:piArgs}) : null;
+    const piTarget = piMode ? preparePi({home, cwd, dir, run, pi, cfg, safe, args:piArgs, agentDir, apiKey:Boolean(hostEnv.FH_REVIEW_API_KEY)}) : null;
     await manager.initialize(mod.SandboxRuntimeConfigSchema.parse(cfg),policy.ask);
     // Private DNS answers are denied AFTER ask() returns. Record only normalized destinations,
     // never arbitrary event text, URLs, command attribution, or request payloads.

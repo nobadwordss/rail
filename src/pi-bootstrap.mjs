@@ -2,7 +2,7 @@
 // in this process. A shell tool never receives them via argv or its environment.
 import fs from 'node:fs';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {credentialFetch, personalExtensions} from './pi-profile.mjs';
 import {createRequire} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
 import {candidate, mac} from './review.mjs';
@@ -68,24 +68,13 @@ async function lookup(url, message, signal) {
   }
 }
 
-// Pi can inspect and log its own provider configuration. Give it an opaque
-// placeholder and attach the actual credential only on this exact model route.
-const requirePi = createRequire(process.env.SRT_PI_ENTRY);
-const responses = requirePi.resolve.paths('@earendil-works/pi-ai')
-  .map(dir => path.join(dir,'@earendil-works/pi-ai/dist/api/openai-responses.js'))
-  .find(file => fs.existsSync(file));
-if (!responses) throw Error('Pi Responses implementation unavailable');
-const {streamSimple} = await import(pathToFileURL(responses));
-const credential = (token.startsWith('sk-') ? 'sk-' : '') + mac(key,'pi-model');
-function modelFetch(input, init) {
-  const url = new URL(input instanceof Request ? input.url : input);
-  if (url.href !== 'https://api.openai.com/v1/responses' || (init?.method ?? input?.method) !== 'POST') {
-    throw Error('Pi model credential is restricted to the OpenAI Responses endpoint');
-  }
-  const headers = new Headers(init?.headers ?? input?.headers);
-  headers.set('authorization','Bearer ' + token);
-  return fetch(input,{...init,headers,redirect:'error'});
-}
+// The native provider and its extensions see the same session-only credential.
+const profile = process.env.SRT_PI_PROFILE;
+const credential = JSON.parse(fs.readFileSync(path.join(profile,'auth.json'),'utf8')).openai;
+
+const extensions = await personalExtensions(process.env.SRT_PI_ENTRY, process.env.SRT_PI_AGENT_DIR,
+  process.cwd(), [path.dirname(profile), path.join(process.env.HOME,'.local/state/srt-auto/pi/sessions')]);
+process.argv.push(...extensions.flatMap(file => ['-e',file]));
 
 function switchSession(id) {
   if (id !== 'new' && !/^[0-9a-f-]{36}$/.test(id)) throw Error('Invalid Pi session ID');
@@ -94,11 +83,9 @@ function switchSession(id) {
 }
 // Pi loads explicit extensions with its own module loader. Bind exactly once
 // and remove the handoff before the first input or tool call.
-globalThis.__srtBindPi = pi => {
+globalThis.__srtBindPi = () => {
   delete globalThis.__srtBindPi;
-  pi.registerProvider('openai',{
-    apiKey:credential, baseUrl:'https://api.openai.com/v1', api:'openai-responses',
-    streamSimple:(model,context,options) => streamSimple(model,context,{...options,apiKey:credential,fetch:modelFetch})
-  });
+  // Pi installs its HTTP transport during startup, before activating extensions.
+  globalThis.fetch = credentialFetch(globalThis.fetch, credential.access ?? credential.key, token);
   return {lookup,switchSession};
 };
