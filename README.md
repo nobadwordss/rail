@@ -1,5 +1,7 @@
 # Rail
 
+**`normal-mode` 실험 브랜치:** 새 Linux 실행기는 [실행 안내](normal/README.md)와 [설계 계약](NORMAL.md)을 참고하세요. 아래 설치기는 기존 strict 버전용이며 Normal Mode를 설치하지 않습니다.
+
 Rail(이전 이름: srt-auto)은 Linux에서 FreeHand와 Pi를 Anthropic Sandbox Runtime(SRT)으로 실행하는 사용자용 실행기다.
 
 **`rail freehand`는 순정 FreeHand에 샌드박스만 적용한다. FreeHand 오토리뷰는 보류했다.** 터미널 입력을 해석하거나 메시지에 안내문을 붙이지 않고, FreeHand 내부 함수도 교체하지 않는다. Pi는 별도의 기존 확장·오토리뷰 연동을 유지한다.
