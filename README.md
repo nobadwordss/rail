@@ -20,12 +20,23 @@ Rail(이전 이름: srt-auto)은 Linux에서 FreeHand와 Pi를 Anthropic Sandbox
 
 SRT에는 bubblewrap, socat, ripgrep 및 커널의 사용자 네임스페이스·seccomp 지원이 필요하다. 설치기는 GNU coreutils·diffutils와 util-linux의 flock을 사용한다. Pi가 설치되어 있으면 해당 연동을 빌드할 C 컴파일러와 개발 헤더도 필요하다. 의존성 버전은 [upstream-versions.json](src/upstream-versions.json)에 있다.
 
-저장소를 받은 후 그 루트에서 실행한다.
+### curl로 설치·업데이트
+
+Fedora 일반 터미널에서 실행한다. 저장소를 직접 복제할 필요가 없고 `sudo`도 사용하지 않는다.
 
 ```bash
-./install.sh
-source "$HOME/.bashrc.d/freehand-srt.bash"
+curl -fsSL https://raw.githubusercontent.com/nobadwordss/rail/main/get-rail.sh | bash
 ```
+
+이 명령은 Rail 실행기만 설치한다. FreeHand, Node, SRT와 시스템 의존성은 자동으로 설치하지 않는다. 스크립트를 먼저 확인하려면:
+
+```bash
+curl -fSLo get-rail.sh https://raw.githubusercontent.com/nobadwordss/rail/main/get-rail.sh
+less get-rail.sh
+bash get-rail.sh
+```
+
+기본값은 GitHub `main`이다. 설치 소스를 고정하려면 `bash get-rail.sh --commit FULL_GITHUB_COMMIT_SHA`를 사용한다. 이미 체크아웃한 저장소에서는 기존처럼 `./install.sh`를 사용할 수 있다.
 
 작업할 Git 저장소 루트에서 실행한다. 홈 디렉터리나 임시 폴더에 둔 실행기에서 시작하지 않는다.
 
@@ -35,9 +46,9 @@ rail freehand doctor
 rail freehand
 ```
 
-Bash가 `~/.bashrc.d/*`를 자동으로 읽지 않는 환경에서는 위 `source` 명령을 `~/.bashrc`에 한 번 추가한다. `rail`은 `~/.local/bin/rail`에 설치된다. Bash 설정은 기존 `srt pi` 별칭과 이름 변경 안내를 위한 것이며, `rail`만 사용할 때는 필요하지 않다.
+`rail`을 찾지 못하면 `~/.local/bin/rail`로 직접 호출하거나 `~/.local/bin`을 PATH에 추가한다. 기존 Bash용 `srt pi`를 쓰려면 새 터미널을 열거나 `source "$HOME/.bashrc.d/freehand-srt.bash"`를 실행한다. `rail`은 `~/.local/bin/rail`에 설치된다. Bash 설정은 기존 `srt pi` 별칭과 이름 변경 안내를 위한 것이며, `rail`만 사용할 때는 필요하지 않다.
 
-업데이트도 `./install.sh`로 한다. 이전 설치가 관리하던 `freehand-srt` 실행 링크는 제거한다. `srt freehand`는 더 이상 실행 별칭이 아니며, Bash 연동을 불러온 경우 새 명령을 안내하고 종료한다. 설치기는 내용으로 식별한 릴리스를 만들고 `current` 링크를 원자적으로 전환한다. 이미 실행 중인 앱은 종료 후 다시 실행해야 새 구성이 적용된다. `--review`와 `--integrated`로 FreeHand 어댑터를 켤 수 없다.
+업데이트하려면 위 curl 명령이나 체크아웃한 저장소의 `./install.sh`를 다시 실행한다. 이전 설치가 관리하던 `freehand-srt` 실행 링크는 제거한다. `srt freehand`는 더 이상 실행 별칭이 아니며, Bash 연동을 불러온 경우 새 명령을 안내하고 종료한다. 설치기는 내용으로 식별한 릴리스를 만들고 `current` 링크를 원자적으로 전환한다. 이미 실행 중인 앱은 종료 후 다시 실행해야 새 구성이 적용된다. `--review`와 `--integrated`로 FreeHand 어댑터를 켤 수 없다.
 
 ## FreeHand의 격리 범위
 
