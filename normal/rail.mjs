@@ -16,6 +16,31 @@ const literal = p => ({path:p,literal:true});
 const join = path.join;
 const sys = '/usr/local/bin:/usr/bin:/bin';
 const help = 'Usage: rail-normal freehand [ARGS...] | doctor | run -- COMMAND [ARGS...]';
+const signedOut='{}\n';
+// Only Rail's synthetic, project-local store is readable. Real credentials are
+// never copied in. FreeHand handles FileNotFoundError, not EACCES or empty JSON.
+function checkSignedOutStore(root,state) {
+  const {O_RDONLY,O_DIRECTORY,O_NOFOLLOW,O_NONBLOCK}=fs.constants;
+  const fds=[];
+  const open=(p,flags)=>{const fd=fs.openSync(p,flags);fds.push(fd);return fd;};
+  try {
+    const stateFd=open(state,O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+    const profileFd=open(`/proc/self/fd/${stateFd}/.freehand`,O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+    const dest=`/proc/self/fd/${profileFd}/auth.json`;
+    const fd=open(dest,O_RDONLY|O_NOFOLLOW|O_NONBLOCK),st=fs.fstatSync(fd);
+    if(!st.isFile()||st.uid!==process.getuid()||st.nlink!==1) fail('Unsafe project auth placeholder');
+    if(st.size===0){
+      // Migrate only the old empty sentinel. Atomic replacement in the pinned
+      // profile never writes through an existing inode or a redirected parent.
+      const tmp=fs.mkdtempSync(join(root,'.auth-init-'));
+      try {const p=join(tmp,'empty.json');fs.writeFileSync(p,signedOut,{flag:'wx',mode:0o600});fs.renameSync(p,dest);}
+      finally {fs.rmdirSync(tmp);}
+    } else {
+      const buf=Buffer.alloc(signedOut.length);
+      if(st.size!==buf.length||fs.readSync(fd,buf,0,buf.length,0)!==buf.length||buf.toString()!==signedOut) fail('Unexpected project auth placeholder');
+    }
+  } finally {for (const fd of fds.reverse()) fs.closeSync(fd);}
+}
 function privateDir(p) {
   if (!fs.existsSync(p)) fs.mkdirSync(p,{mode:0o700});
   const st=fs.lstatSync(p);
@@ -71,15 +96,14 @@ async function main(args) {
     try {
       fs.mkdirSync(join(fresh,'.freehand'),{mode:0o700});
       fs.mkdirSync(join(fresh,'tmp'),{mode:0o700});
-      fs.closeSync(fs.openSync(join(fresh,'.freehand/auth.json'),'wx',0o600));
+      fs.writeFileSync(join(fresh,'.freehand/auth.json'),signedOut,{flag:'wx',mode:0o600});
       try {fs.renameSync(fresh,state);} catch(e){if(!['EEXIST','ENOTEMPTY'].includes(e.code))throw e;}
     } finally {fs.rmSync(fresh,{recursive:true,force:true});}
   }
   for(const p of [state,join(state,'.freehand'),join(state,'tmp')]) {
     const s=fs.lstatSync(p); if(!s.isDirectory()||real(p)!==p||s.uid!==process.getuid()||(s.mode&0o077)) fail('Untrusted project state; start from a fresh state directory');
   }
-  const st=fs.lstatSync(join(state,'.freehand/auth.json'));
-  if (!st.isFile() || st.uid!==process.getuid() || st.nlink!==1 || st.size!==0) fail('Unsafe project auth placeholder');
+  checkSignedOutStore(root,state);
   const env={HOME:home,PATH:sys,LANG:'C.UTF-8',TERM:process.env.TERM||'xterm',SHELL:'/bin/bash'};
   const reads=[cwd,state,join(b.pkg,'vendor'),...b.read];
   const extra=protectedStores(home,process.env,reads);
@@ -89,7 +113,7 @@ async function main(args) {
   if(key) process.env.OPENAI_API_KEY=key; // SRT and its host helpers are trusted; the wrapped child gets a sentinel
   const {SandboxManager:m,SandboxRuntimeConfigSchema:schema}=await import(pathToFileURL(join(b.pkg,'dist/index.js')));
   const api='api.openai.com:443';
-  const cfg={filesystem:{denyRead:[home,...extra,`/run/user/${process.getuid()}`,'/run/secrets','/tmp/claude',join(state,'.freehand/auth.json')].map(literal),allowRead:reads.map(literal),allowWrite:[cwd,state].map(literal),denyWrite:['/tmp/claude',join(cwd,'.git'),join(state,'.freehand/auth.json')].map(literal)},
+  const cfg={filesystem:{denyRead:[home,...extra,`/run/user/${process.getuid()}`,'/run/secrets','/tmp/claude'].map(literal),allowRead:reads.map(literal),allowWrite:[cwd,state].map(literal),denyWrite:['/tmp/claude',join(cwd,'.git'),join(state,'.freehand/auth.json')].map(literal)},
     network:{allowedDomains:[api],deniedDomains:[],allowAllUnixSockets:false,deniedResolvedAddresses:['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','fc00::/7'],requireHostMatch:true,
       ...(key?{tlsTerminate:{},refuseOpaqueTunnels:true}:{})},
     ...(key?{credentials:{envVars:[{name:'OPENAI_API_KEY',mode:'mask',injectHosts:['api.openai.com']}]}}:{})};

@@ -41,6 +41,8 @@ import errno, os, pathlib, sys, socket
 from urllib.request import urlopen
 from urllib.error import URLError
 P=pathlib.Path
+app_auth=P(os.environ['FREEHAND_HOME'])/'auth.json'
+assert app_auth.read_bytes()==b'{}'+bytes([10]); assert not os.access(app_auth,os.W_OK)
 assert os.environ['OPENAI_API_KEY'] != 'dummy-rail-key-never-send' and os.environ['OPENAI_API_KEY']
 assert 'GH_TOKEN' not in os.environ
 P('edited').write_text('ok'); assert P('edited').read_text() == 'ok'
