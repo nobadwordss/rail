@@ -3,10 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import upstream from './upstream-versions.json' with {type:'json'};
 export const inside=(p,base)=>p===base || p.startsWith(base+path.sep);
+// Both normal launch and resume must apply the same workspace exclusions.
+export function assertWorkspace(cwd,home) {
+  const state=path.join(home,'.freehand');
+  if([path.join(home,'.local'),path.join(home,'.config'),'/usr','/opt','/nix/store','/run/current-system'].some(r=>inside(cwd,r)||inside(r,cwd)) || cwd.startsWith(home+'/.') || cwd==='/' || inside(home,cwd) || inside(cwd,state) || inside(state,cwd) || !fs.existsSync(path.join(cwd,'.git')))throw Error('Start from a Git repository root, not HOME or FreeHand state');
+}
+
 export function layout({cwd,home,dir,env,agent="freehand"}) {
   cwd=fs.realpathSync(cwd); home=fs.realpathSync(home); dir=fs.realpathSync(dir);
   const state=path.join(home,'.freehand');
-  if([path.join(home,'.local'),path.join(home,'.config'),'/usr','/opt','/nix/store','/run/current-system'].some(r=>inside(cwd,r)||inside(r,cwd)) || cwd.startsWith(home+'/.') || cwd==='/' || inside(home,cwd) || inside(cwd,state) || inside(state,cwd) || !fs.existsSync(path.join(cwd,'.git')))throw Error('Start from a Git repository root, not HOME or FreeHand state');
+  assertWorkspace(cwd,home);
   if((agent==='freehand'||fs.existsSync(state)) && fs.realpathSync(state)!==state)throw Error('Unexpected FreeHand state symlink');
   const safe=p=>{if(!path.isAbsolute(p)||[cwd,state,'/tmp','/var/tmp','/dev/shm'].some(base=>inside(p,base)))throw Error('Keep host code and control files outside sandbox write roots: '+p);return p;};
   // Only conventional host-owned install trees, not another agent-writable project or CWD on PATH.

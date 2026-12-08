@@ -5,16 +5,18 @@ import os from 'node:os';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {layout} from './layout.mjs';
+import {inside, layout} from './layout.mjs';
 import {config, checkParent, childEnv, masks} from './config.mjs';
 import {runtimeRoot, systemTool} from './linux.mjs';
 const quote = s => `'${s.replaceAll("'", "'\\''")}'`;
-export async function launchSandbox(args) {
+export async function launchSandbox(args,{sessionCwd}={}) {
   const original = {...process.env}, home = os.homedir(), uid = process.getuid();
   checkParent(original);
   if (process.platform !== 'linux' || uid === 0) throw Error('Requires a non-root Linux user');
   const dir = path.dirname(fileURLToPath(import.meta.url));
-  const {pkg, interpreter, entry, safe:outside} = layout({cwd:process.cwd(),home,dir,env:original});
+  const {cwd, pkg, interpreter, entry, safe:outside} = layout({cwd:process.cwd(),home,dir,env:original});
+  if(sessionCwd && (!inside(sessionCwd,cwd) || fs.realpathSync(sessionCwd)!==sessionCwd ||
+      !fs.statSync(sessionCwd).isDirectory())) throw Error('Saved session directory is outside the selected workspace');
   const root = runtimeRoot(home,uid,original.XDG_RUNTIME_DIR);
   outside(root);
   const stat = fs.lstatSync(root);
@@ -50,7 +52,10 @@ export async function launchSandbox(args) {
     const checks = protectedPaths.map(p => [p,fs.statSync(p).isDirectory()?'dir':'file']);
     const target = [interpreter,'-I','-B',path.join(dir,'check.py'),JSON.stringify(checks),
       doctor?'stock-doctor':'run',interpreter,'-I','-B',entry,...(doctor?[]:args)];
-    const command = await manager.wrapWithSandbox(target.map(quote).join(' '),bash);
+    const execCommand = target.map(quote).join(' ');
+    // Keep the policy relative to the Git root, but start the native session in its recorded directory.
+    const launch = sessionCwd && sessionCwd!==cwd ? `cd -- ${quote(sessionCwd)} && exec ${execCommand}` : execCommand;
+    const command = await manager.wrapWithSandbox(launch,bash);
     if (manager.getLinuxGlobPatternWarnings().length) throw Error('Unsupported filesystem mask');
     console.error('FreeHand: sandbox only; auto-review and runtime adapters disabled.');
     child = spawn(shell,['-c',command],{env,stdio:'inherit'});

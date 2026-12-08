@@ -6,7 +6,7 @@ Rail(이전 이름: srt-auto)은 Linux에서 FreeHand와 Pi를 Anthropic Sandbox
 
 | 명령 | 현재 동작 |
 |---|---|
-| `rail freehand` | 설치된 FreeHand 콘솔 실행 파일을 SRT 안에서 직접 실행 |
+| `rail freehand` | Git 저장소에서는 순정 FreeHand를 실행하고, 홈에서는 재개할 세션을 선택 |
 | `rail freehand --resume SESSION_ID` | 인자를 순정 FreeHand에 전달 |
 | `rail freehand doctor` | 인증 저장소 마스킹·Unix 소켓·인증 환경변수 차단 검사 |
 | `rail github issue OWNER/REPO NUMBER`, `rail github pr OWNER/REPO NUMBER` | 일반 터미널에서 명시한 GitHub 이슈·PR 한 건 읽기 |
@@ -38,13 +38,17 @@ bash get-rail.sh
 
 기본값은 GitHub `main`이다. 설치 소스를 고정하려면 `bash get-rail.sh --commit FULL_GITHUB_COMMIT_SHA`를 사용한다. 이미 체크아웃한 저장소에서는 기존처럼 `./install.sh`를 사용할 수 있다.
 
-작업할 Git 저장소 루트에서 실행한다. 홈 디렉터리나 임시 폴더에 둔 실행기에서 시작하지 않는다.
+작업할 Git 저장소 루트에서 바로 실행할 수 있다.
 
 ```bash
 cd "$HOME/프로젝트/내프로젝트"
 rail freehand doctor
 rail freehand
 ```
+
+홈(`~`)에서 `rail freehand`를 실행하면 저장된 세션과 각 세션의 Git 작업 폴더를 보여준다. 번호를 고르면 그 저장소로 쓰기 범위를 정한 뒤 순정 FreeHand에서 세션을 이어간다. `rail freehand --resume ID`는 한 세션만 보여주고 확인받는다. 홈에서 `rail freehand doctor`를 실행해도 먼저 이전 세션의 작업 폴더를 고른다.
+
+새 작업을 시작하거나 저장된 세션이 없다면 `rail freehand -C /path/to/repo`를 사용한다. 홈 전체에 쓰기 권한을 주지 않는다. 실행 중 순정 `/resume`으로 다른 저장소 세션을 선택해도 이미 켜진 샌드박스의 쓰기 범위는 그대로다. 다른 저장소에서 쓰기 작업을 하려면 종료한 뒤 홈의 시작 선택기에서 다시 연다.
 
 `rail`을 찾지 못하면 `~/.local/bin/rail`로 직접 호출하거나 `~/.local/bin`을 PATH에 추가한다. 기존 Bash용 `srt pi`를 쓰려면 새 터미널을 열거나 `source "$HOME/.bashrc.d/freehand-srt.bash"`를 실행한다. `rail`은 `~/.local/bin/rail`에 설치된다. Bash 설정은 기존 `srt pi` 별칭과 이름 변경 안내를 위한 것이며, `rail`만 사용할 때는 필요하지 않다.
 
