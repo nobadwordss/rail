@@ -44,7 +44,7 @@ export async function launchSandbox(args) {
     await manager.initialize(mod.SandboxRuntimeConfigSchema.parse(cfg),async ({host,port}) => {
       const reason = 'Sandbox-only mode: destination is outside the configured network allowlist. Auto-review is paused.';
       fs.writeFileSync(status,`${host}:${port}: ${reason}\n`);
-      return {allow:false,reason};
+      return manager.askCallbackDenyReason === true ? {allow:false,reason} : false;
     });
     const doctor = args.length === 1 && args[0] === 'doctor';
     const checks = protectedPaths.map(p => [p,fs.statSync(p).isDirectory()?'dir':'file']);

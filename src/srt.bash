@@ -1,11 +1,11 @@
-# Interactive Bash entry point; keep the SRT executable available to scripts.
+# Interactive Bash compatibility for Pi and the upstream SRT executable.
 srt() {
-    if [[ ${1-} == freehand ]]; then
-        shift
-        "$HOME/.local/bin/freehand-srt" "$@"
-    elif [[ ${1-} == pi ]]; then
-        "$HOME/.local/bin/freehand-srt" "$@"
-    else
-        command srt "$@"
-    fi
+    case ${1-} in
+        freehand)
+            printf '%s\n' 'Use rail freehand. The old srt freehand entry was removed.' >&2
+            return 2
+            ;;
+        pi) "$HOME/.local/bin/rail" "$@" ;;
+        *) command srt "$@" ;;
+    esac
 }

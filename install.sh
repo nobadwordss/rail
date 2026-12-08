@@ -4,7 +4,8 @@ set -euo pipefail
 umask 077
 src=$(cd -- "$(dirname -- "$0")/src" && pwd -P)
 base=$HOME/.local/lib/freehand-srt
-bin=$HOME/.local/bin/freehand-srt
+bin=$HOME/.local/bin/rail
+legacy=$HOME/.local/bin/freehand-srt
 rc=$HOME/.bashrc.d/freehand-srt.bash
 if [[ -n ${SANDBOX_RUNTIME:-}${CLAUDE_CODE_HOST_HTTP_PROXY_PORT:-}${FREEHAND_SESSION:-} ]]; then
   echo 'Install from a host shell.' >&2
@@ -14,11 +15,15 @@ mkdir -p -- "$base/releases" "${bin%/*}" "${rc%/*}"
 exec 9<"$base"
 flock -x 9
 
-# Migrate only our previous entry points. Preserve user-owned alternatives.
+# Do not overwrite unrelated tools named rail or remove an unmanaged legacy command.
 if [[ -e $bin || -L $bin ]]; then
-  case $(readlink -- "$bin" || true) in
-    "$base/current/launch.mjs"|"$HOME"/.local/lib/freehand-srt-r.*/launch.mjs) ;;
-    *) echo "Unmanaged executable: $bin" >&2; exit 1 ;;
+  [[ $(readlink -- "$bin" || true) == "$base/current/launch.mjs" ]] ||
+    { echo "Unmanaged executable: $bin" >&2; exit 1; }
+fi
+remove_legacy=false
+if [[ -L $legacy ]]; then
+  case $(readlink -- "$legacy") in
+    "$base/current/launch.mjs"|"$HOME"/.local/lib/freehand-srt-r.*/launch.mjs) remove_legacy=true ;;
   esac
 fi
 if [[ -e $rc || -L $rc ]]; then
@@ -67,4 +72,5 @@ link_entry() {
 link_entry "$release" "$base/current"
 link_entry "$base/current/launch.mjs" "$bin"
 link_entry "$base/current/srt.bash" "$rc"
+if [[ $remove_legacy == true ]]; then rm -- "$legacy"; fi
 printf 'Installed %s\n' "$bin"
