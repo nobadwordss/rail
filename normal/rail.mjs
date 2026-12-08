@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {publicTLS} from './policy.mjs';
-import {admitWorkspace,protectedStores} from './paths.mjs';
+import {admitWorkspace,protectedStores,selectWorkspace} from './paths.mjs';
 
 const fail = message => { throw Error(message); };
 const real = fs.realpathSync, under = (p,base) => p===base || p.startsWith(base+'/');
@@ -53,10 +53,12 @@ async function main(args) {
   if (process.platform!=='linux' || process.getuid()===0) fail('Normal Mode requires non-root Linux; no unsandboxed fallback');
   const [action,...rest]=args, doctor=action==='doctor' || (action==='freehand' && rest.length===1 && rest[0]==='doctor');
   if (!doctor && action!=='freehand' && !(action==='run' && rest[0]==='--' && rest.length>=2)) fail(help);
-  const cwd=real('.'),home=real(os.userInfo().homedir),here=real(path.dirname(fileURLToPath(import.meta.url)));
+  const start=real('.'),home=real(os.userInfo().homedir),here=real(path.dirname(fileURLToPath(import.meta.url)));
+  const cwd=selectWorkspace(start,home,action);
   admitWorkspace(cwd,path.dirname(here));
   if (under(home,cwd)||under(here,cwd)||['/usr','/opt','/var','/etc','/run','/tmp','/dev','/proc','/sys'].some(p=>under(cwd,p)) || (under(cwd,home)&&path.relative(home,cwd).startsWith('.')) || !fs.existsSync(join(cwd,'.git'))) fail('Use a dedicated Git workspace, separate from the launcher and host settings');
   if (Object.keys(process.env).some(k=>/^(?:(?:https?|all)_proxy|CLAUDE_CODE_HOST_(HTTP|SOCKS)_PROXY_PORT)$/i.test(k)&&process.env[k])) fail('Host proxy is active; cannot verify direct public-address policy');
+  if(cwd!==start){process.chdir(cwd);console.error('Rail workspace: '+cwd);}
   const b=backend(home,cwd);
   process.umask(0o077);
   const root=privateDir(join(home,'.rail-normal'));

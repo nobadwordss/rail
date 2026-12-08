@@ -9,11 +9,13 @@ Prerequisites: non-root Linux with unprivileged user namespaces and seccomp, Nod
 ```sh
 # Once, from your trusted normal-mode checkout:
 python3 -I normal/install.py
-# From a standalone Git project (not your home):
+# From your home terminal or a standalone Git project:
 rail freehand
 # Optional checks: rail freehand doctor, rail freehand --version
 # To continue later: rail freehand --resume
 ```
+
+Starting in `~` creates or reuses Rail's private `~/RailWorkspace` project and prints its path; it never grants access to your whole home. Existing standalone projects still use their own working directory. An unrelated file, directory or symlink named `~/RailWorkspace` is not adopted or overwritten.
 
 **Authentication:** this preview supports a host-provided `OPENAI_API_KEY`, not importing your ChatGPT sign-in. Supply it through your usual trusted host secret manager, not a project file, command argument, or FreeHand's interactive login. Real keys are not required for tests. When a key is present SRT terminates TLS in the host process and substitutes the masked key for requests to `api.openai.com` only. Do not enter another secret in the sandbox. A child can still consume the model account by using the placeholder with the allowed provider; this is not a spending limit. TLS-pinned clients may not work in credentialed mode. Other provider credentials and private package feeds are intentionally not forwarded.
 
