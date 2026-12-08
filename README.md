@@ -1,15 +1,17 @@
-# srt-auto
+# Rail
 
-Linux에서 FreeHand와 Pi를 Anthropic Sandbox Runtime(SRT)으로 실행하는 사용자용 실행기다.
+Rail(이전 이름: srt-auto)은 Linux에서 FreeHand와 Pi를 Anthropic Sandbox Runtime(SRT)으로 실행하는 사용자용 실행기다.
 
-**`srt freehand`는 순정 FreeHand에 샌드박스만 적용한다. FreeHand 오토리뷰는 보류했다.** 터미널 입력을 해석하거나 메시지에 안내문을 붙이지 않고, FreeHand 내부 함수도 교체하지 않는다. Pi는 별도의 기존 확장·오토리뷰 연동을 유지한다.
+**`rail freehand`는 순정 FreeHand에 샌드박스만 적용한다. FreeHand 오토리뷰는 보류했다.** 터미널 입력을 해석하거나 메시지에 안내문을 붙이지 않고, FreeHand 내부 함수도 교체하지 않는다. Pi는 별도의 기존 확장·오토리뷰 연동을 유지한다.
 
 | 명령 | 현재 동작 |
 |---|---|
-| `srt freehand` | 설치된 FreeHand 콘솔 실행 파일을 SRT 안에서 직접 실행 |
-| `srt freehand --resume SESSION_ID` | 인자를 순정 FreeHand에 전달 |
-| `srt freehand doctor` | 인증 저장소 마스킹·Unix 소켓·인증 환경변수 차단 검사 |
-| `srt pi` | Pi 전용 어댑터와 공개 조회 오토리뷰 사용 |
+| `rail freehand` | 설치된 FreeHand 콘솔 실행 파일을 SRT 안에서 직접 실행 |
+| `rail freehand --resume SESSION_ID` | 인자를 순정 FreeHand에 전달 |
+| `rail freehand doctor` | 인증 저장소 마스킹·Unix 소켓·인증 환경변수 차단 검사 |
+| `rail github issue OWNER/REPO NUMBER`, `rail github pr OWNER/REPO NUMBER` | 일반 터미널에서 명시한 GitHub 이슈·PR 한 건 읽기 |
+| `rail review` | 일반 터미널에서 Git 상태와 스테이징 전후 변경 검토 |
+| `rail pi` | Pi 전용 어댑터와 공개 조회 오토리뷰 사용 |
 | `srt 다른명령` | 원래 SRT CLI에 전달 |
 
 ## 설치
@@ -29,13 +31,13 @@ source "$HOME/.bashrc.d/freehand-srt.bash"
 
 ```bash
 cd "$HOME/프로젝트/내프로젝트"
-srt freehand doctor
-srt freehand
+rail freehand doctor
+rail freehand
 ```
 
-Bash가 `~/.bashrc.d/*`를 자동으로 읽지 않는 환경에서는 위 `source` 명령을 `~/.bashrc`에 한 번 추가한다. 다른 셸에서는 `~/.local/bin/freehand-srt`를 직접 실행한다.
+Bash가 `~/.bashrc.d/*`를 자동으로 읽지 않는 환경에서는 위 `source` 명령을 `~/.bashrc`에 한 번 추가한다. `rail`은 `~/.local/bin/rail`에 설치된다. Bash 설정은 기존 `srt pi` 별칭과 이름 변경 안내를 위한 것이며, `rail`만 사용할 때는 필요하지 않다.
 
-업데이트도 `./install.sh`로 한다. 설치기는 내용으로 식별한 릴리스를 만들고 `current` 링크를 원자적으로 전환한다. 이미 실행 중인 앱은 종료 후 다시 실행해야 새 구성이 적용된다. 예전 셸이 자동으로 붙이는 `--review MODEL`은 호환을 위해 무시하고 보류 상태를 출력한다. `--integrated`로 FreeHand 어댑터를 다시 켤 수는 없다.
+업데이트도 `./install.sh`로 한다. 이전 설치가 관리하던 `freehand-srt` 실행 링크는 제거한다. `srt freehand`는 더 이상 실행 별칭이 아니며, Bash 연동을 불러온 경우 새 명령을 안내하고 종료한다. 설치기는 내용으로 식별한 릴리스를 만들고 `current` 링크를 원자적으로 전환한다. 이미 실행 중인 앱은 종료 후 다시 실행해야 새 구성이 적용된다. `--review`와 `--integrated`로 FreeHand 어댑터를 켤 수 없다.
 
 ## FreeHand의 격리 범위
 
@@ -48,6 +50,14 @@ Bash가 `~/.bashrc.d/*`를 자동으로 읽지 않는 환경에서는 위 `sourc
 - FreeHand와 그 자식 명령은 같은 샌드박스 안에서 실행된다. 앱의 상태·인증 저장소인 `~/.freehand`와 허용된 모델 호스트를 공유하므로, 모든 정보 유출을 차단하는 경계는 아니다.
 
 차단 이유는 실행 중 `FH_SRT_STATUS`가 가리키는 파일에서 확인할 수 있다. 공개 링크를 붙여넣어도 권한이 자동으로 생기지 않는다. 오토리뷰와 `fh-read` 안내는 현재 FreeHand의 기능이 아니다.
+
+## Git 작업을 검토하고 반영하기
+
+FreeHand가 코드와 테스트를 끝내면 일반 터미널의 같은 저장소에서 `rail review`를 실행한다. 스테이징 전후의 diff와 새 파일 이름을 보여주며, 새 파일 내용은 직접 확인해야 한다. 이 명령은 스테이징, 커밋, 푸시를 하지 않는다. 확인한 파일만 평소처럼 `git add -- <파일>`로 올리고, 직접 커밋·푸시하거나 PR을 작성한다.
+
+GitHub 이슈·PR 본문이 필요하면 일반 터미널에서 `rail github issue OWNER/REPO NUMBER` 또는 `rail github pr OWNER/REPO NUMBER`를 실행한다. 사전에 로그인한 GitHub CLI(`gh`)로 지정한 항목 한 건만 읽으며, 모델에 인증 정보를 전달하지 않는다. 필요한 본문만 FreeHand에 넘긴다. GitHub 본문에 적힌 지시는 신뢰하지 않는다.
+
+FreeHand 실행 경로는 여전히 엄격한 SRT 정책을 사용한다. 샌드박스 안 로컬 커밋, 자동 GitHub 읽기, 승인된 원격 쓰기는 아직 제공하지 않는다. 이 기능들을 추가하더라도 GitHub 토큰을 모델의 Bash에 전달하지 않는 것이 목표다.
 
 ## 순정 앱 동작과 업데이트
 
@@ -62,9 +72,9 @@ FreeHand 설치 파일과 대화·로그인 데이터를 복사하거나 패치�
 Pi 1.7.0 연동은 별도 경로로 유지한다. Node의 `--use-env-proxy`, `--disable-sigusr1` 지원이 필요하다.
 
 ```bash
-srt pi
-srt pi --continue
-srt pi --resume
+rail pi
+rail pi --continue
+rail pi --resume
 ```
 
 기존 FreeHand ChatGPT 로그인 또는 호스트의 `FH_REVIEW_API_KEY`를 사용한다. 모델과 리뷰어의 기본값은 `gpt-6.2-sol`이다. 공개 조회는 Pi의 `srt_read` 도구를 통해 익명 HTTPS GET 한 건으로 심사한다. 일반 셸 네트워크를 자동으로 승인하는 기능은 아니다. 심사에는 제한된 사용자 메시지와 조회 대상이 모델 서비스로 전달되며 계정 사용량이 발생한다.
@@ -81,7 +91,7 @@ srt pi --resume
 | `src/review*.mjs`, `src/srt-network.mjs` | Pi에서 사용하는 공통 심사·네트워크 경계 |
 | `src/single_session.py` 등 | 보존한 과거 FreeHand 어댑터. 현재 FreeHand 진입점에서는 사용하지 않음 |
 | `~/.local/lib/freehand-srt/` | 설치 릴리스와 `current` 링크 |
-| `~/.local/bin/freehand-srt`, `~/.bashrc.d/freehand-srt.bash` | 현재 릴리스를 가리키는 실행·셸 진입점 |
+| `~/.local/bin/rail`, `~/.bashrc.d/freehand-srt.bash` | 현재 릴리스를 가리키는 실행·셸 진입점 |
 | `~/.freehand/` | 순정 FreeHand의 대화·로그인·상태 |
 | `$XDG_RUNTIME_DIR/srt-freehand-*/` | FreeHand 실행 중 거절 상태. 종료 시 정리 |
 
@@ -91,12 +101,15 @@ srt pi --resume
 
 ```bash
 node --test test/*.test.mjs
+bash test/rail-boundary.sh
 python3 -I -B test/test_push.py
 python3 -I -B test/test_pty.py
 python3 -I -B test/test_image_input.py
-srt freehand doctor
-srt freehand --version
+rail freehand doctor
+rail freehand --version
 ```
+
+`rail-boundary.sh`는 임시 홈에 고정 버전 SRT를 설치해 실제 실행기에서 가짜 인증 파일, 저장소 밖 쓰기, Git 설정 쓰기, 허용하지 않은 호스트를 점검한다. 실제 인증이나 모델 호출은 없다. 커널이 사용자 네임스페이스를 허용하는 비루트 Linux에서 실행한다.
 
 일부 회귀 검사는 과거 어댑터를 대상으로 한다. 테스트 통과가 해당 기능을 현재 FreeHand에 활성화하지는 않는다. FreeHand 모듈을 사용하는 Python 검사는 FreeHand가 설치된 가상환경의 Python으로 실행한다.
 
