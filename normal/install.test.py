@@ -18,6 +18,8 @@ class Install(unittest.TestCase):
                 return subprocess.run([sys.executable,'-I',str(INSTALLER)],cwd=home,env={**os.environ,'HOME':str(home)},capture_output=True,text=True)
             first=install(); self.assertEqual(first.returncode,0,first.stderr)
             target=cli.resolve(); self.assertNotEqual(target,previous); self.assertTrue(previous.is_file())
+            self.assertTrue((target.parent/'adapters/pi/normal.mjs').is_file());self.assertTrue((target.parent/'core/exec.mjs').is_file())
+            refusal=subprocess.run([cli,'freehand'],capture_output=True,text=True); self.assertNotEqual(refusal.returncode,0); self.assertIn('native',refusal.stderr)
             self.assertIn('Normal Mode',subprocess.check_output([cli,'--help'],text=True)); self.assertEqual(install().returncode,0); self.assertEqual(target,cli.resolve())
             cli.unlink(); cli.write_text('unmanaged'); self.assertNotEqual(install().returncode,0); self.assertEqual(cli.read_text(),'unmanaged')
 

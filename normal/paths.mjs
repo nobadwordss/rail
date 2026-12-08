@@ -8,7 +8,7 @@ const overlap=(a,b)=>inside(a,b)||inside(b,a);
 // Home is a launch location, never a sandbox write grant. Generic `run` does
 // not silently relocate commands. Only adopt a starter created by Rail itself.
 export function selectWorkspace(cwd,home,action) {
-  if(cwd!==home || !['freehand','doctor'].includes(action)) return cwd;
+  if(cwd!==home || !['pi','freehand','doctor'].includes(action)) return cwd;
   const dest=path.join(home,'RailWorkspace'), git=path.join(dest,'.git'), marker=path.join(git,'rail-starter-v1');
   let created=false;
   try {fs.mkdirSync(dest,{mode:0o700});created=true;} catch(e){if(e.code!=='EEXIST')throw e;}
@@ -20,7 +20,7 @@ export function selectWorkspace(cwd,home,action) {
   }
   const st=fs.lstatSync(dest);
   if(!st.isDirectory() || st.uid!==process.getuid() || st.mode&0o077 || !fs.lstatSync(git,{throwIfNoEntry:false})?.isDirectory() || !fs.lstatSync(marker,{throwIfNoEntry:false})?.isFile())
-    throw Error('Will not use an unrelated ~/RailWorkspace. Start rail freehand inside your own Git project instead.');
+    throw Error('Will not use an unrelated ~/RailWorkspace. Start Rail inside your own Git project instead.');
   return dest;
 }
 

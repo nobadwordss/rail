@@ -13,6 +13,7 @@ test('home FreeHand and doctor share a stable standalone project, without granti
   fs.writeFileSync(path.join(first,'keep'),'my work');assert.equal(selectWorkspace(home,home,'doctor'),first);
   assert.equal(fs.readFileSync(path.join(first,'keep'),'utf8'),'my work');assert.ok(!fs.existsSync(path.join(home,'.git')));
   assert.equal(selectWorkspace(first,home,'freehand'),first);
+  assert.equal(selectWorkspace(home,home,'pi'),first);
   assert.equal(selectWorkspace(home,home,'run'),home);
 });
 test('existing unrelated directories or symlinks are never turned into starter projects',t=>{
