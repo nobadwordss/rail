@@ -1,18 +1,18 @@
 # Rail Normal Mode (experimental Linux backend)
 
-From another Git checkout, launch FreeHand with a dedicated per-project home. Public documentation and package registries do not require a per-site approval. See [the product contract](../NORMAL.md). This branch does not replace your installed `rail`, its installer, or your normal FreeHand conversations.
+From a standalone Git checkout, `rail freehand` launches Normal Mode with a dedicated per-project home. Public documentation and package registries do not require a per-site approval. See [the product contract](../NORMAL.md). The opt-in installer switches the managed `rail` command without removing the old release, FreeHand, its login or its conversations. Existing legacy subcommands such as `rail pi` and `rail review` continue to use the legacy installation when present.
 
 ## Try it
 
 Prerequisites: non-root Linux with unprivileged user namespaces and seccomp, Node 22.12+, bash, bubblewrap, socat, ripgrep, Python 3, **`@anthropic-ai/sandbox-runtime@0.0.83`**, and a trusted FreeHand Python console script (tested with `uv tool install freehand-ai==0.1.3`). The launcher searches `~/.local/bin`, `/usr/local/bin`, `/usr/bin` and `/bin` for the tools. `srt` must resolve to the npm package, not a shell wrapper. Use a dedicated launcher checkout outside the project that FreeHand edits. The example assumes Rail was cloned at `$HOME/rail`:
 
 ```sh
-git clone --branch normal-mode https://github.com/nobadwordss/rail.git "$HOME/rail"
-cd /path/to/your/project   # existing repository, not the launcher checkout or HOME
-node "$HOME/rail/normal/rail.mjs" doctor
-node "$HOME/rail/normal/rail.mjs" freehand --version
-node "$HOME/rail/normal/rail.mjs" freehand
-node "$HOME/rail/normal/rail.mjs" freehand --resume
+# Once, from your trusted normal-mode checkout:
+python3 -I normal/install.py
+# From a standalone Git project (not your home):
+rail freehand
+# Optional checks: rail freehand doctor, rail freehand --version
+# To continue later: rail freehand --resume
 ```
 
 **Authentication:** this preview supports a host-provided `OPENAI_API_KEY`, not importing your ChatGPT sign-in. Supply it through your usual trusted host secret manager, not a project file, command argument, or FreeHand's interactive login. Real keys are not required for tests. When a key is present SRT terminates TLS in the host process and substitutes the masked key for requests to `api.openai.com` only. Do not enter another secret in the sandbox. A child can still consume the model account by using the placeholder with the allowed provider; this is not a spending limit. TLS-pinned clients may not work in credentialed mode. Other provider credentials and private package feeds are intentionally not forwarded.
