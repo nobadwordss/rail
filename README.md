@@ -1,4 +1,12 @@
-# Rail
+# Rail — A security layer for coding agents
+
+Keep your agent. Keep your authentication. Limit its blast radius.
+
+**개발 방향:** 에이전트 본체는 순정 로그인과 모델 선택을 유지하고, 모델이 호출한 도구만 Rail Core에서 격리합니다. [아키텍처 결정과 검증 기준](docs/agent-security-layer.md). 아래의 앱 전체 실행기는 기존 구현이며, 이 목표를 이미 충족한다는 뜻은 아닙니다.
+
+**`normal-mode` 브랜치 (Fedora):** `python3 -I normal/install.py`로 한 번 설치한 뒤, 홈 또는 독립 Git 프로젝트에서 **`rail pi`**를 실행하세요. 순정 Pi의 로그인·모델을 그대로 사용하며, 모델 도구는 기본 Normal + SRT에서 실행합니다. 설치된 managed Pi 1.8.0과 SRT 0.0.83이 필요합니다. `rail freehand`는 이 설치에서 지원하지 않는 이유를 표시하고 종료합니다. [실행 범위와 제한](normal/README.md).
+
+## 기존 실행기 (main 전용; 위 Normal 설치와 다름)
 
 Rail(이전 이름: srt-auto)은 Linux에서 FreeHand와 Pi를 Anthropic Sandbox Runtime(SRT)으로 실행하는 사용자용 실행기다.
 
