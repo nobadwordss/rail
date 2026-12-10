@@ -1,5 +1,14 @@
 # Rail — A security layer for coding agents
 
+> [!WARNING]
+> **개발 종료(2026-12-10).** 이 저장소(이전 이름 `srt-auto`)는 기록용으로 보관하며 더 이상 업데이트하지 않습니다. 새로 설치하지 마세요. 특정 버전의 FreeHand와 Pi에 맞춰져 있어 이후 버전에서는 동작하지 않거나 보호 범위가 달라질 수 있습니다.
+>
+> - **Pi:** 공식 문서의 컨테이너·가상 머신 격리 방법(Gondolin 확장 등)을 사용하세요.
+> - **Oi:** 내장 OS 샌드박스를 켜서 사용하세요(`--sandbox on`).
+> - **FreeHand:** 이 도구 없이 실행하면 별도의 격리가 적용되지 않습니다. 신뢰할 수 없는 코드는 컨테이너나 가상 머신에서 다루세요.
+>
+> **No longer maintained.** Archived for reference. Do not install it for new use; use your agent's own sandbox, a container or a VM instead.
+
 Keep your agent. Keep your authentication. Limit its blast radius.
 
 **개발 방향:** 에이전트 본체는 순정 로그인과 모델 선택을 유지하고, 모델이 호출한 도구만 Rail Core에서 격리합니다. [아키텍처 결정과 검증 기준](docs/agent-security-layer.md). 아래의 앱 전체 실행기는 기존 구현이며, 이 목표를 이미 충족한다는 뜻은 아닙니다.
